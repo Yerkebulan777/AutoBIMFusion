@@ -332,10 +332,10 @@ Assert(probedMedia.Count == 2, "trailing iso candidate probed");
 Assert(selectedMedia.HasValue && selectedMedia.Value.CanonicalName == isoA4Name,
     "rejected trailing iso candidate does not displace winner");
 
-ExactPaper.Validate(100, 50, 100, 50, [0, 0, 0, 0], 0.01, 0.01);
+ExactPaper.Validate(100, 50, 100, 50, [0, 0, 0, 0], 0.01, 0.01, scaleLabel: "1:100");
 try
 {
-    ExactPaper.Validate(100, 50, 210, 297, [0, 0, 0, 0], 0.01, 0.01);
+    ExactPaper.Validate(100, 50, 210, 297, [0, 0, 0, 0], 0.01, 0.01, scaleLabel: "1:100");
     throw new InvalidOperationException("Exact paper substitution accepted.");
 }
 catch (AutoBIMFusion.QuickPdf.QuickPdfException) { }
