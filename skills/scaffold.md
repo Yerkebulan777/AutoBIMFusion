@@ -29,11 +29,7 @@ dotnet build AutoBIMFusion.slnx -c DebugA26
 
 ## AutoCAD package mapping
 
-| AutoCAD | Config suffix | `AcadPackageVersion` | `AcadInteropPackageVersion` | Preprocessor |
-|---|---|---|---|---|
-| 2025 | A25 | `25.0` | `2025.0` | `ACAD2025` |
-| 2026 | A26 | `25.1` | `2026.0` | `ACAD2026` |
-| 2027 | A27 | `26.0` | `2026.0` | `ACAD2027` |
+See the [version mapping](autocad-api.md#version-mapping).
 
 ## Manual AutoCAD plugin scaffold
 
@@ -43,7 +39,7 @@ Use this only for a separate AutoCAD-only plugin project, not for modifying Auto
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -51,7 +47,6 @@ Use this only for a separate AutoCAD-only plugin project, not for modifying Auto
 
   <ItemGroup>
     <PackageReference Include="AutoCAD.NET" Version="26.0.*" ExcludeAssets="runtime" />
-    <PackageReference Include="AutoCAD.NET.Interop" Version="2026.0.*" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>
 ```

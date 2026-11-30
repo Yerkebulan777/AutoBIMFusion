@@ -1,3 +1,4 @@
+using System.Collections;
 using Exception = Autodesk.AutoCAD.Runtime.Exception;
 
 namespace AutoBIMFusion.Common.Helpers;
@@ -230,17 +231,8 @@ public static class ExtentsUtils
     /// <returns>Объединённые габариты.</returns>
     public static Extents3d Union(Extents3d a, Extents3d b)
     {
-        Point3d min = new(
-            Min(a.MinPoint.X, b.MinPoint.X),
-            Min(a.MinPoint.Y, b.MinPoint.Y),
-            Min(a.MinPoint.Z, b.MinPoint.Z));
-
-        Point3d max = new(
-            Max(a.MaxPoint.X, b.MaxPoint.X),
-            Max(a.MaxPoint.Y, b.MaxPoint.Y),
-            Max(a.MaxPoint.Z, b.MaxPoint.Z));
-
-        return new Extents3d(min, max);
+        a.AddExtents(b);
+        return a;
     }
 
     /// <summary>
@@ -264,25 +256,14 @@ public static class ExtentsUtils
         ];
 
         Point3d first = corners[0].TransformBy(mat);
-        double minX = first.X;
-        double minY = first.Y;
-        double minZ = first.Z;
-        double maxX = first.X;
-        double maxY = first.Y;
-        double maxZ = first.Z;
+        Extents3d result = new(first, first);
 
         for (int i = 1; i < corners.Length; i++)
         {
-            Point3d p = corners[i].TransformBy(mat);
-            minX = Min(minX, p.X);
-            minY = Min(minY, p.Y);
-            minZ = Min(minZ, p.Z);
-            maxX = Max(maxX, p.X);
-            maxY = Max(maxY, p.Y);
-            maxZ = Max(maxZ, p.Z);
+            result.AddPoint(corners[i].TransformBy(mat));
         }
 
-        return new Extents3d(new Point3d(minX, minY, minZ), new Point3d(maxX, maxY, maxZ));
+        return result;
     }
 
     /// <summary>
@@ -348,35 +329,10 @@ public static class ExtentsUtils
     /// <returns>Объединённые габариты всех видимых сущностей Model Space, или null если пространство пусто.</returns>
     public static Extents3d? ComputeModelSpaceBounds(Database db)
     {
-        Extents3d? result = null;
-
         using Transaction trx = db.TransactionManager.StartTransaction();
-
         ObjectId msId = SymbolUtilityServices.GetBlockModelSpaceId(db);
         var ms = (BlockTableRecord)trx.GetObject(msId, OpenMode.ForRead);
-        HashSet<ObjectId> activeBlockDefinitions = [];
-
-        foreach (ObjectId id in ms)
-        {
-            if (!id.IsValid || id.IsErased)
-            {
-                continue;
-            }
-
-            if (trx.GetObject(id, OpenMode.ForRead) is not Entity ent)
-            {
-                continue;
-            }
-
-            Extents3d? ext = TryGetLiveExtentsAndReset(ent, trx, activeBlockDefinitions);
-            if (ext is null)
-            {
-                continue;
-            }
-
-            result = result is null ? ext.Value : Union(result.Value, ext.Value);
-        }
-
+        var result = ComputeLiveBounds(trx, ms);
         trx.Commit();
         return result;
     }
@@ -391,8 +347,15 @@ public static class ExtentsUtils
             return null;
         }
 
-        Extents3d? acc = null;
         using Transaction trx = db.TransactionManager.StartTransaction();
+        var result = ComputeLiveBounds(trx, entityIds);
+        trx.Commit();
+        return result;
+    }
+
+    private static Extents3d? ComputeLiveBounds(Transaction trx, IEnumerable entityIds)
+    {
+        Extents3d? acc = null;
         HashSet<ObjectId> activeBlockDefinitions = [];
 
         foreach (ObjectId id in entityIds)
@@ -416,7 +379,6 @@ public static class ExtentsUtils
             acc = acc.HasValue ? Union(acc.Value, ext.Value) : ext.Value;
         }
 
-        trx.Commit();
         return acc;
     }
 

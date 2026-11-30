@@ -1,54 +1,25 @@
 namespace AutoBIMFusion.QuickPdf.Frames;
 
-internal readonly struct FramePoint
+internal readonly struct FramePoint(double x, double y)
 {
-    internal FramePoint(double x, double y)
-    {
-        X = x;
-        Y = y;
-    }
-
-    internal double X { get; }
-
-    internal double Y { get; }
+    internal double X { get; } = x;
+    internal double Y { get; } = y;
 }
 
-internal sealed class FramePath
+internal sealed class FramePath(int sourceId, bool closed, IReadOnlyList<FramePoint> points)
 {
-    internal FramePath(int sourceId, bool closed, IReadOnlyList<FramePoint> points)
-    {
-        SourceId = sourceId;
-        Closed = closed;
-        Points = points;
-    }
-
-    internal int SourceId { get; }
-
-    internal bool Closed { get; }
-
-    internal IReadOnlyList<FramePoint> Points { get; }
+    internal int SourceId { get; } = sourceId;
+    internal bool Closed { get; } = closed;
+    internal IReadOnlyList<FramePoint> Points { get; } = points;
 }
 
-internal sealed class DetectedFrame
+internal sealed class DetectedFrame(double minX, double minY, double maxX, double maxY, IReadOnlyList<int> sourceIds)
 {
-    internal DetectedFrame(double minX, double minY, double maxX, double maxY, IReadOnlyList<int> sourceIds)
-    {
-        MinX = minX;
-        MinY = minY;
-        MaxX = maxX;
-        MaxY = maxY;
-        SourceIds = sourceIds;
-    }
-
-    internal double MinX { get; }
-
-    internal double MinY { get; }
-
-    internal double MaxX { get; }
-
-    internal double MaxY { get; }
-
-    internal IReadOnlyList<int> SourceIds { get; }
+    internal double MinX { get; } = minX;
+    internal double MinY { get; } = minY;
+    internal double MaxX { get; } = maxX;
+    internal double MaxY { get; } = maxY;
+    internal IReadOnlyList<int> SourceIds { get; } = sourceIds;
 }
 
 internal static class AxisAlignedFrameDetector
@@ -309,20 +280,11 @@ internal static class AxisAlignedFrameDetector
         frames.Add(new DetectedFrame(minX, minY, maxX, maxY, sourceIds));
     }
 
-    private sealed class LineSpan
+    private sealed class LineSpan(int id, FramePoint start, FramePoint end)
     {
-        private LineSpan(int sourceId, FramePoint first, FramePoint second)
-        {
-            SourceId = sourceId;
-            First = first;
-            Second = second;
-        }
-
-        internal int SourceId { get; }
-
-        internal FramePoint First { get; }
-
-        internal FramePoint Second { get; }
+        internal int SourceId { get; } = id;
+        internal FramePoint First { get; } = start;
+        internal FramePoint Second { get; } = end;
 
         internal static LineSpan Horizontal(int sourceId, FramePoint first, FramePoint second)
         {
@@ -367,7 +329,7 @@ internal static class AxisAlignedFrameDetector
     private sealed class EndpointIndex
     {
         private readonly double _cellSize;
-        private readonly Dictionary<GridKey, List<LineSpan>> _buckets = [];
+        private readonly Dictionary<(long X, long Y), List<LineSpan>> _buckets = [];
 
         internal EndpointIndex(IEnumerable<LineSpan> spans, double tolerance)
         {
@@ -381,13 +343,13 @@ internal static class AxisAlignedFrameDetector
 
         internal IEnumerable<LineSpan> Find(FramePoint point)
         {
-            GridKey center = KeyFor(point);
+            var center = KeyFor(point);
             HashSet<LineSpan> found = [];
             for (long offsetX = -1; offsetX <= 1; offsetX++)
             {
                 for (long offsetY = -1; offsetY <= 1; offsetY++)
                 {
-                    GridKey key = new(center.X + offsetX, center.Y + offsetY);
+                    var key = (center.X + offsetX, center.Y + offsetY);
                     if (!_buckets.TryGetValue(key, out List<LineSpan>? bucket))
                     {
                         continue;
@@ -405,7 +367,7 @@ internal static class AxisAlignedFrameDetector
 
         private void Add(FramePoint point, LineSpan span)
         {
-            GridKey key = KeyFor(point);
+            var key = KeyFor(point);
             if (!_buckets.TryGetValue(key, out List<LineSpan>? bucket))
             {
                 bucket = [];
@@ -415,40 +377,9 @@ internal static class AxisAlignedFrameDetector
             bucket.Add(span);
         }
 
-        private GridKey KeyFor(FramePoint point)
+        private (long X, long Y) KeyFor(FramePoint point)
         {
-            return new GridKey((long)Floor(point.X / _cellSize), (long)Floor(point.Y / _cellSize));
-        }
-    }
-
-    private readonly struct GridKey : IEquatable<GridKey>
-    {
-        internal GridKey(long x, long y)
-        {
-            X = x;
-            Y = y;
-        }
-
-        internal long X { get; }
-
-        internal long Y { get; }
-
-        public bool Equals(GridKey other)
-        {
-            return X == other.X && Y == other.Y;
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return obj is GridKey other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            unchecked
-            {
-                return (X.GetHashCode() * 397) ^ Y.GetHashCode();
-            }
+            return ((long)Floor(point.X / _cellSize), (long)Floor(point.Y / _cellSize));
         }
     }
 

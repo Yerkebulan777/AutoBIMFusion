@@ -36,19 +36,19 @@ Both automatic and manual installation use `tools/Publish-AutoCADBundle.ps1`: st
 
 ## Multi-version config (`Directory.Build.props`)
 
-| Config suffix | AutoCAD | `AcadPackageVersion` | `AcadInteropPackageVersion` | Preprocessor |
-|---|---|---|---|---|
-| A19 | 2019 | 23.0 | not referenced | `ACAD2019` |
-| A20 | 2020 | 23.1 | not referenced | `ACAD2020` |
-| A21 | 2021 | 24.0 | not referenced | `ACAD2021` |
-| A22 | 2022 | 24.1 | not referenced | `ACAD2022` |
-| A23 | 2023 | 24.2 | not referenced | `ACAD2023` |
-| A24 | 2024 | 24.3 | not referenced | `ACAD2024` |
-| A25 | 2025 | 25.0 | 2025 | `ACAD2025` |
-| A26 | 2026 | 25.1 | 2026.0 | `ACAD2026` |
-| A27 | 2027 | 26.0 | 2026.0 | `ACAD2027` |
+| Config suffix | AutoCAD | `AcadPackageVersion` |
+|---|---|---|
+| A19 | 2019 | 23.0 |
+| A20 | 2020 | 23.1 |
+| A21 | 2021 | 24.0 |
+| A22 | 2022 | 24.1 |
+| A23 | 2023 | 24.2 |
+| A24 | 2024 | 24.3 |
+| A25 | 2025 | 25.0 |
+| A26 | 2026 | 25.1 |
+| A27 | 2027 | 26.0 |
 
-NuGet versions are centrally managed in `Directory.Packages.props`. `AutoCAD.NET` uses `$(AcadNetPackageVersion)` from the year config (default `$(AcadPackageVersion).*`; A25 `[25.0.1, 25.0.2)`, A26 `[25.1.0, 25.1.1)` because later patches require .NET 10). `AutoCAD.NET.Interop` floats as `$(AcadInteropPackageVersion).*`; `Serilog` is fixed at `4.0.0`; `Serilog.Sinks.File` is fixed at `6.0.0`. Legacy builds omit unused COM interop references. Do not pin AutoCAD package versions in project files.
+NuGet versions are centrally managed in `Directory.Packages.props`. `AutoCAD.NET` uses `$(AcadNetPackageVersion)` from the year config. The default is `$(AcadPackageVersion).*`. A25 uses `[25.0.1, 25.0.2)` and A26 uses `[25.1.0, 25.1.1)` because later patches require .NET 10. `Serilog` is fixed at `4.0.0` and `Serilog.Sinks.File` at `6.0.0`. Do not pin AutoCAD package versions in project files.
 
 ---
 

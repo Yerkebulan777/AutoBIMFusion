@@ -18,7 +18,7 @@ foreach ($buildType in $BuildTypes) {
         foreach ($headless in @($false, $true)) {
             $mode = if ($headless) { 'headless' } else { 'desktop' }
             $logPath = Join-Path $outputRoot "$configuration-$mode.log"
-            $properties = @("-p:CoreConsoleDiagnostics=$($headless.ToString().ToLowerInvariant())",
+            $properties = @('-p:Platform=x64', "-p:CoreConsoleDiagnostics=$($headless.ToString().ToLowerInvariant())",
                 "-p:AutoCADUserPluginsDir=$outputRoot\deploy\")
             & dotnet build (Join-Path $repoRoot 'src\AutoBIMFusion.Plugin\AutoBIMFusion.Plugin.csproj') -c $configuration @properties -v:q *> $logPath
             if ($LASTEXITCODE -ne 0) {
@@ -27,7 +27,7 @@ foreach ($buildType in $BuildTypes) {
             }
 
             $project = Join-Path $repoRoot 'src\AutoBIMFusion.Plugin\AutoBIMFusion.Plugin.csproj'
-            $output = & dotnet msbuild $project "-p:Configuration=$configuration" '-p:Platform=x64' @properties '-getProperty:TargetDir,TargetFramework,AutoCADSeries,IntermediateOutputPath'
+            $output = & dotnet msbuild $project "-p:Configuration=$configuration" @properties '-getProperty:TargetDir,TargetFramework,AutoCADSeries,IntermediateOutputPath'
             if ($LASTEXITCODE -ne 0) { throw "Property evaluation failed: $configuration" }
             $settings = ($output -join [Environment]::NewLine | ConvertFrom-Json).Properties
             $bundle = Join-Path $settings.TargetDir 'AutoBIMFusion.bundle'

@@ -20,7 +20,6 @@
     <ItemGroup>
         <PackageReference Include="System.Text.Json" Condition="'$(LegacyAutoCAD)' == 'true'" />
         <PackageReference Include="AutoCAD.NET" ExcludeAssets="runtime"/>
-        <PackageReference Include="AutoCAD.NET.Interop" ExcludeAssets="runtime" Condition="'$(LegacyAutoCAD)' != 'true'"/>
     </ItemGroup>
 
     <ItemGroup>

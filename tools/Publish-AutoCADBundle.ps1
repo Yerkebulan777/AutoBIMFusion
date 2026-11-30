@@ -5,6 +5,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# MSBuild launches Windows PowerShell, where module auto-loading may be unavailable.
+Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')
 . (Join-Path $PSScriptRoot 'AutoCADPluginBundle.ps1')
 $source = (Resolve-Path -LiteralPath $SourceBundle).ProviderPath.TrimEnd('\')
 $target = [IO.Path]::GetFullPath($TargetBundle).TrimEnd('\')
@@ -36,16 +38,12 @@ try {
     }
     $module = Join-Path $stage $entries[0].GetAttribute('ModuleName').Substring(2)
     Assert-AutoCADPluginContents -ContentsDir (Split-Path $module -Parent) -Context $stage
-    $hash = [Security.Cryptography.SHA256]::Create()
-    try {
-        foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
-            $relative = $file.FullName.Substring($source.Length + 1)
-            $originalHash = [Convert]::ToBase64String($hash.ComputeHash([IO.File]::ReadAllBytes($file.FullName)))
-            $copiedHash = [Convert]::ToBase64String($hash.ComputeHash([IO.File]::ReadAllBytes((Join-Path $stage $relative))))
-            if ($originalHash -ne $copiedHash) { throw "Bundle copy verification failed: $relative" }
-        }
+    foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
+        $relative = $file.FullName.Substring($source.Length + 1)
+        $originalHash = (Get-FileHash -LiteralPath $file.FullName).Hash
+        $copiedHash = (Get-FileHash -LiteralPath (Join-Path $stage $relative)).Hash
+        if ($originalHash -ne $copiedHash) { throw "Bundle copy verification failed: $relative" }
     }
-    finally { $hash.Dispose() }
     if (Test-Path -LiteralPath $target) { [IO.Directory]::Move($target, $backup) }
     try {
         [IO.Directory]::Move($stage, $target)

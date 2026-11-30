@@ -32,7 +32,7 @@ rg -n "LockDocument|StartTransaction|Commit\(\)" src --glob "*.cs"
 rg -n "CoreConsoleDiagnostics|CreateAutoCADBundle|CleanAutoCADBundle|ApplicationPlugins|BundleName" src/AutoBIMFusion.Plugin Directory.Build.props Directory.Build.targets
 
 # AutoCAD package and version mapping
-rg -n "TargetFramework|AcadPackageVersion|AcadInteropPackageVersion|PackageVersion|DefineConstants" Directory.Build.props Directory.Packages.props src
+rg -n "TargetFramework|AcadPackageVersion|PackageVersion|DefineConstants" Directory.Build.props Directory.Packages.props src
 ```
 
 Current compiled commands are `MERGEDWG` and `QUICKPDF`.

@@ -223,19 +223,9 @@ internal static class LayoutProjectionProcessor
 
         using (layoutData.FilteredPaperIds)
         {
-            if (layoutData.FilteredPaperIds.Count == 0 || layoutData.BtrId.IsNull)
-            {
-                MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
-                {
-                    ["layoutName"] = layoutName,
-                    ["paperEntityCount"] = layoutData.FilteredPaperIds.Count,
-                    ["frameBounds"] = null,
-                    ["resultBounds"] = null
-                });
-                return new LayoutProjectionResult(null, ViewportScaleNormalizer.WorkingScaleMultiplier, 1.0);
-            }
-
-            var paperBounds = ComputeBounds(db, layoutData.FilteredPaperIds, log);
+            var paperBounds = layoutData.FilteredPaperIds.Count > 0 && !layoutData.BtrId.IsNull
+                ? ComputeBounds(db, layoutData.FilteredPaperIds, log)
+                : null;
 
             if (!paperBounds.HasValue)
             {

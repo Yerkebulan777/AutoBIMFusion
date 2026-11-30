@@ -7,7 +7,6 @@
 
     <ItemGroup>
         <PackageVersion Include="AutoCAD.NET" Version="$(AcadNetPackageVersion)" Condition="'$(AcadNetPackageVersion)' != ''" />
-        <PackageVersion Include="AutoCAD.NET.Interop" Version="$(AcadInteropPackageVersion).*" Condition="'$(AcadInteropPackageVersion)' != ''" />
         <PackageVersion Include="Serilog" Version="4.0.0" />
         <PackageVersion Include="Serilog.Sinks.File" Version="6.0.0" />
         <PackageVersion Include="Polyfill" Version="11.2.0" />

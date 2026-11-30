@@ -98,11 +98,11 @@ internal static class FrameListInitializer
 
             case Polyline polyline when HasOnlyLineSegments(polyline):
                 closed = polyline.Closed;
-                points = Enumerable.Range(0, polyline.NumberOfVertices)
-                    .Select(index => ToFramePoint(polyline.GetPoint3dAt(index)))
+                Point3d[] vertices = Enumerable.Range(0, polyline.NumberOfVertices)
+                    .Select(polyline.GetPoint3dAt)
                     .ToArray();
-                return HasConstantElevation(polyline.NumberOfVertices,
-                    index => polyline.GetPoint3dAt(index));
+                points = vertices.Select(ToFramePoint).ToArray();
+                return HasConstantElevation(vertices);
 
             case Polyline2d polyline2d when polyline2d.PolyType == Poly2dType.SimplePoly:
                 List<Vertex2d> vertices2d = polyline2d
@@ -160,25 +160,6 @@ internal static class FrameListInitializer
         }
 
         return false;
-    }
-
-    private static bool HasConstantElevation(int count, Func<int, Point3d> pointAt)
-    {
-        if (count == 0)
-        {
-            return false;
-        }
-
-        double elevation = pointAt(0).Z;
-        for (int index = 1; index < count; index++)
-        {
-            if (Abs(pointAt(index).Z - elevation) > CoordinateTolerance)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static bool HasConstantElevation(IEnumerable<Point3d> points)

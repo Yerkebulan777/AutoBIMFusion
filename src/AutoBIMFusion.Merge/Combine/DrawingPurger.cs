@@ -17,17 +17,15 @@ public static class DrawingPurger
     /// </summary>
     public static void Optimize(Database db, Logger log)
     {
-        var purgeReport = CorePurge(db);
-        var totalDeletedCount = purgeReport.Values.Sum();
+        var totalDeletedCount = CorePurge(db);
 
         if (totalDeletedCount == 0) return;
 
         log.Debug("Purge deleted {TotalCount} objects", totalDeletedCount);
     }
 
-    private static Dictionary<string, int> CorePurge(Database db)
+    private static int CorePurge(Database db)
     {
-        Dictionary<string, int> purgeReport = [];
         var totalDeletedCount = 0;
 
         using (var trx = db.TransactionManager.StartTransaction())
@@ -47,10 +45,9 @@ public static class DrawingPurger
             }
 
             // Базовая очистка.
-            AddToReport(purgeReport, nameof(PurgeMethods.CurvesZeroLength), PurgeMethods.CurvesZeroLength(db),
-                ref totalDeletedCount);
-            AddToReport(purgeReport, nameof(PurgeMethods.EmptyText), PurgeMethods.EmptyText(db), ref totalDeletedCount);
-            AddToReport(purgeReport, nameof(PurgeMethods.XREF), PurgeMethods.XREF(db), ref totalDeletedCount);
+            totalDeletedCount += PurgeMethods.CurvesZeroLength(db);
+            totalDeletedCount += PurgeMethods.EmptyText(db);
+            totalDeletedCount += PurgeMethods.XREF(db);
 
             // Повторяем очистку, пока появляются новые удаляемые элементы.
             var previousPassTotalDeletedCount = -1;
@@ -60,22 +57,16 @@ public static class DrawingPurger
                 passCount++;
                 previousPassTotalDeletedCount = totalDeletedCount;
 
-                AddToReport(purgeReport, nameof(PurgeMethods.Database), PurgeMethods.Database(db),
-                    ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.DWF), PurgeMethods.DWF(db), ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.PDF), PurgeMethods.PDF(db), ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.DGN), PurgeMethods.DGN(db), ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.RasterImages), PurgeMethods.RasterImages(db),
-                    ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.MLeaderStyle), PurgeMethods.MLeaderStyle(db),
-                    ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.VisualStyle), PurgeMethods.VisualStyle(db),
-                    ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.Material), PurgeMethods.Material(db),
-                    ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.TextStyle), PurgeMethods.TextStyle(db),
-                    ref totalDeletedCount);
-                AddToReport(purgeReport, nameof(PurgeMethods.Groups), PurgeMethods.Groups(db), ref totalDeletedCount);
+                totalDeletedCount += PurgeMethods.Database(db);
+                totalDeletedCount += PurgeMethods.PurgeDictionaryByRefCount(db, "ACAD_DWFDEFINITIONS");
+                totalDeletedCount += PurgeMethods.PurgeDictionaryByRefCount(db, "ACAD_PDFDEFINITIONS");
+                totalDeletedCount += PurgeMethods.PurgeDictionaryByRefCount(db, "ACAD_DGNDEFINITIONS");
+                totalDeletedCount += PurgeMethods.RasterImages(db);
+                totalDeletedCount += PurgeMethods.PurgeDictionaryByRefCount(db, "ACAD_MLEADERSTYLE");
+                totalDeletedCount += PurgeMethods.VisualStyle(db);
+                totalDeletedCount += PurgeMethods.Material(db);
+                totalDeletedCount += PurgeMethods.TextStyle(db);
+                totalDeletedCount += PurgeMethods.Groups(db);
             }
 
             // Возвращаем блокировку слоёв в исходное состояние.
@@ -84,17 +75,7 @@ public static class DrawingPurger
             trx.Commit();
         }
 
-        return purgeReport;
-    }
-
-    private static void AddToReport(Dictionary<string, int> purgeReport, string key, int count,
-        ref int totalDeletedCount)
-    {
-        if (count == 0) return;
-
-        if (!purgeReport.TryAdd(key, count)) purgeReport[key] += count;
-
-        totalDeletedCount += count;
+        return totalDeletedCount;
     }
 
     private static class PurgeMethods
@@ -258,27 +239,7 @@ public static class DrawingPurger
             return NumberDetachedXREF;
         }
 
-        public static int MLeaderStyle(Database db)
-        {
-            return PurgeDictionaryByRefCount(db, "ACAD_MLEADERSTYLE");
-        }
-
-        public static int DWF(Database db)
-        {
-            return PurgeDictionaryByRefCount(db, "ACAD_DWFDEFINITIONS");
-        }
-
-        public static int PDF(Database db)
-        {
-            return PurgeDictionaryByRefCount(db, "ACAD_PDFDEFINITIONS");
-        }
-
-        public static int DGN(Database db)
-        {
-            return PurgeDictionaryByRefCount(db, "ACAD_DGNDEFINITIONS");
-        }
-
-        private static int PurgeDictionaryByRefCount(Database db, string dictKey)
+        public static int PurgeDictionaryByRefCount(Database db, string dictKey)
         {
             using var trx = db.TransactionManager.StartTransaction();
             using ObjectIdCollection toErase = [];

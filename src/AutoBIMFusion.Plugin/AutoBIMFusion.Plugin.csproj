@@ -65,7 +65,6 @@
 
     <ItemGroup>
         <PackageReference Include="AutoCAD.NET" ExcludeAssets="runtime" />
-        <PackageReference Include="AutoCAD.NET.Interop" ExcludeAssets="runtime" Condition="'$(LegacyAutoCAD)' != 'true'" />
         <PackageReference Include="Serilog" />
     </ItemGroup>
 
