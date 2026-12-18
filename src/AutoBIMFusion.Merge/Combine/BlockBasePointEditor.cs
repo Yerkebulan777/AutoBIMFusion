@@ -27,7 +27,16 @@ public static class BlockBasePointEditor
             return;
         }
 
-        NormalizeBlockBasePoints(trx, blockTable.Cast<ObjectId>(), minEntityDiagonal, minBlockDiagonal);
+        HashSet<ObjectId> candidates = [];
+        foreach (ObjectId id in blockTable)
+        {
+            if (id.IsValid && !id.IsNull && !id.IsErased)
+            {
+                _ = candidates.Add(id);
+            }
+        }
+
+        NormalizeBlockBasePointsCore(trx, candidates, minEntityDiagonal, minBlockDiagonal);
 
         trx.Commit();
     }
@@ -38,9 +47,24 @@ public static class BlockBasePointEditor
         ArgumentNullException.ThrowIfNull(trx);
         ArgumentNullException.ThrowIfNull(blockDefinitionIds);
 
+        HashSet<ObjectId> candidates = [];
+        foreach (ObjectId id in blockDefinitionIds)
+        {
+            if (id.IsValid && !id.IsNull && !id.IsErased)
+            {
+                _ = candidates.Add(id);
+            }
+        }
+
+        NormalizeBlockBasePointsCore(trx, candidates, minEntityDiagonal, minBlockDiagonal);
+    }
+
+    private static void NormalizeBlockBasePointsCore(Transaction trx, HashSet<ObjectId> candidates,
+        double minEntityDiagonal, double minBlockDiagonal)
+    {
         HashSet<ObjectId> normalized = [];
 
-        foreach (ObjectId blockRecordId in OrderNestedDefinitionsFirst(trx, blockDefinitionIds))
+        foreach (ObjectId blockRecordId in OrderNestedDefinitionsFirst(trx, candidates))
         {
             if (!normalized.Add(blockRecordId)) continue;
 
@@ -137,11 +161,8 @@ public static class BlockBasePointEditor
     }
 
     private static IReadOnlyList<ObjectId> OrderNestedDefinitionsFirst(Transaction trx,
-        IEnumerable<ObjectId> blockDefinitionIds)
+        HashSet<ObjectId> candidates)
     {
-        HashSet<ObjectId> candidates = new(blockDefinitionIds
-            .Where(id => id.IsValid && !id.IsNull && !id.IsErased));
-
         List<ObjectId> result = [];
         HashSet<ObjectId> visited = [];
         HashSet<ObjectId> visiting = [];

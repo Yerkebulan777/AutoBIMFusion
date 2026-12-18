@@ -4,6 +4,7 @@ using AutoBIMFusion.Merge.Diagnostics;
 using AutoBIMFusion.Merge.Combine.Layouts;
 using Autodesk.AutoCAD.ApplicationServices;
 using Serilog.Core;
+using Serilog.Events;
 using Exception = System.Exception;
 
 namespace AutoBIMFusion.Merge.Combine;
@@ -22,21 +23,27 @@ public static class CombineOrchestrator
         var fileName = Path.GetFileName(filePath);
         var layoutName = Path.GetFileNameWithoutExtension(filePath);
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "file.start", new Dictionary<string, object?>
+        if (MergeDiagnostics.IsEnabled())
         {
-            ["fileName"] = fileName,
-            ["layoutName"] = layoutName
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "file.start", new Dictionary<string, object?>
+            {
+                ["fileName"] = fileName,
+                ["layoutName"] = layoutName
+            });
+        }
 
         if (!FileUtil.TryValidateDwg(filePath, out _))
         {
             return SkipFile(diagnosticContext, fileName, log, "invalid or missing DWG");
         }
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "file.validated", new Dictionary<string, object?>
+        if (MergeDiagnostics.IsEnabled())
         {
-            ["fileName"] = fileName
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "file.validated", new Dictionary<string, object?>
+            {
+                ["fileName"] = fileName
+            });
+        }
 
         try
         {
@@ -44,13 +51,16 @@ public static class CombineOrchestrator
         }
         catch (Exception ex)
         {
-            MergeDiagnostics.WriteEvent(diagnosticContext, "file.failed", new Dictionary<string, object?>
+            if (MergeDiagnostics.IsEnabled())
             {
-                ["fileName"] = fileName,
-                ["reason"] = ex.Message,
-                ["exceptionType"] = ex.GetType().FullName,
-                ["isSkipped"] = false
-            });
+                MergeDiagnostics.WriteEvent(diagnosticContext, "file.failed", new Dictionary<string, object?>
+                {
+                    ["fileName"] = fileName,
+                    ["reason"] = ex.Message,
+                    ["exceptionType"] = ex.GetType().FullName,
+                    ["isSkipped"] = false
+                });
+            }
             log.Error(ex, "Failed to merge {FileName}", fileName);
             return CombineResult.Fail(fileName, ex.Message, "Ошибка обработки");
         }
@@ -78,21 +88,27 @@ public static class CombineOrchestrator
             return SkipFile(diagnosticContext, fileName, log, "empty model space");
         }
 
-        log.Debug("{FileName}: source bounds before insert {Bounds}", fileName, ExtentsUtils.FormatExtents(bounds.Value));
+        if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            log.Debug("{FileName}: source bounds before insert {Bounds}", fileName, ExtentsUtils.FormatExtents(bounds.Value));
+        }
 
         RasterImagePathFixer.CopyImagesToTargetFolder(prepared.Db, targetSavePath, log,
             Path.GetDirectoryName(filePath), $"source:{fileName}");
 
         var worldBounds = InsertIntoTarget(inserter, targetDoc, prepared, layoutName, bounds.Value, diagnosticContext);
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "file.done", new Dictionary<string, object?>
+        if (MergeDiagnostics.IsEnabled())
         {
-            ["fileName"] = fileName,
-            ["sourceBounds"] = MergeDiagnostics.FormatExtents(bounds.Value),
-            ["worldBounds"] = MergeDiagnostics.FormatExtents(worldBounds),
-            ["targetVisualScale"] = prepared.TargetVisualScale,
-            ["linearScaleMultiplier"] = prepared.LinearScaleMultiplier
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "file.done", new Dictionary<string, object?>
+            {
+                ["fileName"] = fileName,
+                ["sourceBounds"] = MergeDiagnostics.FormatExtents(bounds.Value),
+                ["worldBounds"] = MergeDiagnostics.FormatExtents(worldBounds),
+                ["targetVisualScale"] = prepared.TargetVisualScale,
+                ["linearScaleMultiplier"] = prepared.LinearScaleMultiplier
+            });
+        }
 
         return CombineResult.Ok(fileName);
     }
@@ -120,12 +136,15 @@ public static class CombineOrchestrator
         Logger log,
         string reason)
     {
-        MergeDiagnostics.WriteEvent(diagnosticContext, "file.failed", new Dictionary<string, object?>
+        if (MergeDiagnostics.IsEnabled())
         {
-            ["fileName"] = fileName,
-            ["reason"] = reason,
-            ["isSkipped"] = true
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "file.failed", new Dictionary<string, object?>
+            {
+                ["fileName"] = fileName,
+                ["reason"] = reason,
+                ["isSkipped"] = true
+            });
+        }
         log.Warning("{FileName}: skipped ({Reason})", fileName, reason);
         return CombineResult.Warn(fileName, reason);
     }

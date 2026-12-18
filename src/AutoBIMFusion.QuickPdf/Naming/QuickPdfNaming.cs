@@ -1,3 +1,6 @@
+#if NET8_0_OR_GREATER
+using System.Buffers;
+#endif
 using System.Text;
 
 namespace AutoBIMFusion.QuickPdf.Naming;
@@ -17,30 +20,42 @@ public readonly struct PdfDestination
 
 public static class QuickPdfNaming
 {
+#if NET8_0_OR_GREATER
+    private static readonly SearchValues<char> InvalidFileNameChars =
+        SearchValues.Create(Path.GetInvalidFileNameChars());
+#else
+    private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+#endif
+
     public static string SafeName(string? drawingName)
     {
-        string value = drawingName ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(drawingName))
         {
             return "Drawing";
         }
-        int separator = Max(value.LastIndexOf('\\'), value.LastIndexOf('/'));
+
+        ReadOnlySpan<char> span = drawingName.AsSpan();
+        int separator = Max(span.LastIndexOf('\\'), span.LastIndexOf('/'));
         if (separator >= 0)
         {
-            value = value[(separator + 1)..];
+            span = span[(separator + 1)..];
         }
 
-        int dot = value.LastIndexOf('.');
+        int dot = span.LastIndexOf('.');
         if (dot > 0)
         {
-            value = value[..dot];
+            span = span[..dot];
         }
 
-        char[] invalid = Path.GetInvalidFileNameChars();
-        var builder = new StringBuilder(value.Length);
-        foreach (char c in value)
+        var builder = new StringBuilder(span.Length);
+        foreach (char c in span)
         {
-            builder.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+#if NET8_0_OR_GREATER
+            bool isInvalid = InvalidFileNameChars.Contains(c);
+#else
+            bool isInvalid = Array.IndexOf(InvalidFileNameChars, c) >= 0;
+#endif
+            builder.Append(isInvalid ? '_' : c);
         }
 
         string trimmed = builder.ToString().Trim(' ', '.');

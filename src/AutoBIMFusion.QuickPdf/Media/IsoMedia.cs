@@ -51,13 +51,14 @@ public static class IsoMedia
 
     public static IsoMediaKind Kind(string name)
     {
-        string upper = name.ToUpperInvariant();
-        if (upper.Contains("FULL_BLEED"))
+        if (name.IndexOf("FULL_BLEED", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return IsoMediaKind.FullBleed;
         }
 
-        return upper.Contains("EXPAND") ? IsoMediaKind.Expand : IsoMediaKind.Other;
+        return name.IndexOf("EXPAND", StringComparison.OrdinalIgnoreCase) >= 0
+            ? IsoMediaKind.Expand
+            : IsoMediaKind.Other;
     }
 
     public static bool TryParseSize(string? name, out double width, out double height)
@@ -75,8 +76,8 @@ public static class IsoMedia
             return false;
         }
 
-        string inner = name[(open + 1)..];
-        int separator = inner.IndexOf("_X_", StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> inner = name.AsSpan(open + 1);
+        int separator = inner.IndexOf("_X_".AsSpan(), StringComparison.OrdinalIgnoreCase);
         if (separator < 0)
         {
             return false;
@@ -87,10 +88,10 @@ public static class IsoMedia
                width > 0 && height > 0;
     }
 
-    private static bool TryParseLeadingNumber(string text, out double value)
+    private static bool TryParseLeadingNumber(ReadOnlySpan<char> text, out double value)
     {
         value = 0;
-        ReadOnlySpan<char> span = text.AsSpan().TrimStart();
+        ReadOnlySpan<char> span = text.TrimStart();
         int length = 0;
         while (length < span.Length && (char.IsDigit(span[length]) || span[length] == '.'))
         {

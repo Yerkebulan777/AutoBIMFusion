@@ -195,7 +195,7 @@ public static class DrawingPurger
                     if (objectId3.ObjectClass == DBTextRXClass)
                     {
                         var dbtext = (DBText)trx.GetObject(objectId3, OpenMode.ForRead);
-                        if (dbtext.TextString.Trim().Length == 0)
+                        if (string.IsNullOrWhiteSpace(dbtext.TextString))
                         {
                             dbtext.UpgradeOpen();
                             dbtext.Erase();
@@ -204,7 +204,7 @@ public static class DrawingPurger
                     }
                     else if (objectId3.ObjectClass == MTextRXClass
                              && trx.GetObject(objectId3, OpenMode.ForRead) is MText { Text: not null } mtext
-                             && mtext.Text.Trim().Length == 0)
+                             && string.IsNullOrWhiteSpace(mtext.Text))
                     {
                         mtext.UpgradeOpen();
                         mtext.Erase();

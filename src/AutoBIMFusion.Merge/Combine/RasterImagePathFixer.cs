@@ -553,8 +553,7 @@ public static class RasterImagePathFixer
     private static bool TryFindWithAcad(Database db, string fileName, out string foundPath)
     {
         foundPath = string.Empty;
-        FindFileHint[] hints = [FindFileHint.EmbeddedImageFile, FindFileHint.Default];
-        foreach (var hint in hints)
+        foreach (var hint in AcadSearchHints.Values)
         {
             try
             {
@@ -571,6 +570,12 @@ public static class RasterImagePathFixer
         }
 
         return false;
+    }
+
+    private static class AcadSearchHints
+    {
+        // Isolated from RasterImagePathFixer.cctor so host-independent tests can run without acdbmgd.
+        internal static readonly FindFileHint[] Values = [FindFileHint.EmbeddedImageFile, FindFileHint.Default];
     }
 
     private static bool IsMissingRaster(Exception ex) =>

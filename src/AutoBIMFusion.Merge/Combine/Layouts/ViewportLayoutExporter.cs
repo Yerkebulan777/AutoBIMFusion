@@ -64,29 +64,36 @@ internal static class ViewportLayoutExporter
 
             log.Debug("{FileName}: using layout {LayoutName}", fileName, layoutName);
 
-            MergeDiagnostics.WriteEvent(diagnosticContext, "layout.selected", new Dictionary<string, object?>
+            bool diagnosticsEnabled = diagnosticContext is not null && MergeDiagnostics.IsEnabled();
+            if (diagnosticsEnabled)
             {
-                ["fileName"] = fileName,
-                ["layoutName"] = layoutName
-            });
+                MergeDiagnostics.WriteEvent(diagnosticContext, "layout.selected", new Dictionary<string, object?>
+                {
+                    ["fileName"] = fileName,
+                    ["layoutName"] = layoutName
+                });
+            }
 
             var vps = ViewportCollector.Collect(db, layoutName);
 
-            MergeDiagnostics.WriteEvent(diagnosticContext, "viewport.collected", new Dictionary<string, object?>
+            if (diagnosticsEnabled)
             {
-                ["fileName"] = fileName,
-                ["layoutName"] = layoutName,
-                ["viewportCount"] = vps.Count,
-                ["viewports"] = vps.Select(vp => new Dictionary<string, object?>(StringComparer.Ordinal)
+                MergeDiagnostics.WriteEvent(diagnosticContext, "viewport.collected", new Dictionary<string, object?>
                 {
-                    ["number"] = vp.Number,
-                    ["customScale"] = vp.CustomScale,
-                    ["viewTwist"] = vp.ViewTwist,
-                    ["centerPaper"] = MergeDiagnostics.FormatPoint(vp.CenterPaper),
-                    ["viewCenter"] = MergeDiagnostics.FormatPoint(vp.ViewCenter),
-                    ["modelWindow"] = MergeDiagnostics.FormatExtents(vp.ModelWindow)
-                }).ToArray()
-            });
+                    ["fileName"] = fileName,
+                    ["layoutName"] = layoutName,
+                    ["viewportCount"] = vps.Count,
+                    ["viewports"] = vps.Select(vp => new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["number"] = vp.Number,
+                        ["customScale"] = vp.CustomScale,
+                        ["viewTwist"] = vp.ViewTwist,
+                        ["centerPaper"] = MergeDiagnostics.FormatPoint(vp.CenterPaper),
+                        ["viewCenter"] = MergeDiagnostics.FormatPoint(vp.ViewCenter),
+                        ["modelWindow"] = MergeDiagnostics.FormatExtents(vp.ModelWindow)
+                    }).ToArray()
+                });
+            }
 
             var projection = LayoutProjectionProcessor.ProjectLayoutToModelSpace(db, layoutName, vps, log, diagnosticContext);
 

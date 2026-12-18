@@ -63,6 +63,7 @@ internal static class OutOfFrameEntityCleaner
 
         var frameCenter = GetCenter(frameBounds);
         var frameDiagonal = frameBounds.MaxPoint.DistanceTo(frameBounds.MinPoint);
+        HashSet<ObjectId> activeBlockDefinitions = [];
 
         foreach (var id in modelSpace)
         {
@@ -70,7 +71,7 @@ internal static class OutOfFrameEntityCleaner
 
             if (trx.GetObject(id, OpenMode.ForRead) is Entity entity && !entity.IsErased)
             {
-                var extents = ExtentsUtils.TryGetLiveExtents(entity, trx);
+                var extents = ExtentsUtils.TryGetLiveExtents(entity, trx, activeBlockDefinitions);
 
                 if (extents.HasValue)
                 {
@@ -152,7 +153,14 @@ internal static class OutOfFrameEntityCleaner
 
     private static void PurgeUnusedBlockDefinitions(Database db, HashSet<ObjectId> blockDefinitionIds)
     {
-        using ObjectIdCollection ids = new(blockDefinitionIds.Where(id => id.IsValid && !id.IsErased).ToArray());
+        using ObjectIdCollection ids = [];
+        foreach (ObjectId id in blockDefinitionIds)
+        {
+            if (id.IsValid && !id.IsErased)
+            {
+                _ = ids.Add(id);
+            }
+        }
 
         if (ids.Count == 0) return;
 

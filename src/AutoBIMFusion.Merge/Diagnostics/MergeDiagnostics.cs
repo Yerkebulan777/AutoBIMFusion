@@ -33,17 +33,18 @@ public static class MergeDiagnostics
             return true;
         }
 
-        return string.Equals(logLevel?.Trim(), "DEBUG", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(logLevel?.Trim(), "VERBOSE", StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> trimmedLevel = logLevel.AsSpan().Trim();
+        return trimmedLevel.Equals("DEBUG".AsSpan(), StringComparison.OrdinalIgnoreCase)
+               || trimmedLevel.Equals("VERBOSE".AsSpan(), StringComparison.OrdinalIgnoreCase);
     }
 
     public static string? GetCurrentDiagnosticFilePath()
     {
-        if (!IsEnabled())
-        {
-            return null;
-        }
+        return IsEnabled() ? BuildDiagnosticFilePath() : null;
+    }
 
+    private static string BuildDiagnosticFilePath()
+    {
         return Path.Combine(LoggerFactory.GetLogsDirectory(), $"merge-diagnostics-{DateTime.Today:yyyy-MM-dd}.jsonl");
     }
 
@@ -80,7 +81,7 @@ public static class MergeDiagnostics
 
         string json = BuildEventJson(context, eventName, properties);
 
-        string? path = GetCurrentDiagnosticFilePath();
+        string path = BuildDiagnosticFilePath();
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -186,10 +187,10 @@ public static class MergeDiagnostics
             return false;
         }
 
-        return value!.Trim().ToUpperInvariant() switch
-        {
-            "1" or "TRUE" or "YES" or "ON" => true,
-            _ => false
-        };
+        ReadOnlySpan<char> trimmed = value.AsSpan().Trim();
+        return trimmed.Equals("1".AsSpan(), StringComparison.Ordinal)
+               || trimmed.Equals("TRUE".AsSpan(), StringComparison.OrdinalIgnoreCase)
+               || trimmed.Equals("YES".AsSpan(), StringComparison.OrdinalIgnoreCase)
+               || trimmed.Equals("ON".AsSpan(), StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -5,11 +5,18 @@ namespace AutoBIMFusion.QuickPdf.Plotting;
 /// <summary>
 ///     В JSON-PC3 AutoCAD PDF флаг «Show results in viewer» хранится как View_New_File.
 /// </summary>
-internal static class PdfPc3Viewer
+internal static partial class PdfPc3Viewer
 {
-    private static readonly Regex ViewNewFileTrue = new(
+#if NET7_0_OR_GREATER
+    [GeneratedRegex("(?<prefix>\"name\"\\s*:\\s*\"View_New_File\"\\s*,\\s*\"value\"\\s*:\\s*)true\\b", RegexOptions.CultureInvariant)]
+    private static partial Regex ViewNewFileTrue();
+#else
+    private static readonly Regex s_viewNewFileTrue = new(
         "(?<prefix>\"name\"\\s*:\\s*\"View_New_File\"\\s*,\\s*\"value\"\\s*:\\s*)true\\b",
         RegexOptions.CultureInvariant);
+
+    private static Regex ViewNewFileTrue() => s_viewNewFileTrue;
+#endif
 
     internal static bool TryDisable(string contents, out string patched)
     {
@@ -19,7 +26,7 @@ internal static class PdfPc3Viewer
             return false;
         }
 
-        string replaced = ViewNewFileTrue.Replace(contents, "${prefix}false");
+        string replaced = ViewNewFileTrue().Replace(contents, "${prefix}false");
         if (replaced.Equals(contents, StringComparison.Ordinal))
         {
             return false;

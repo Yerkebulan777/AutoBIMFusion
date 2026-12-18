@@ -32,10 +32,20 @@ internal static class FrameListInitializer
                 frameLayer = CreateLayer(layerTable, transaction);
             }
 
-            MoveToLayer(
-                frames.SelectMany(frame => frame.SourceIds).Distinct().Select(sourceId => sourceObjects[sourceId]),
-                frameLayer,
-                transaction);
+            HashSet<int> movedSourceIds = [];
+            List<ObjectId> objectsToMove = [];
+            foreach (DetectedFrame frame in frames)
+            {
+                foreach (int sourceId in frame.SourceIds)
+                {
+                    if (movedSourceIds.Add(sourceId))
+                    {
+                        objectsToMove.Add(sourceObjects[sourceId]);
+                    }
+                }
+            }
+
+            MoveToLayer(objectsToMove, frameLayer, transaction);
         }
 
         transaction.Commit();
@@ -97,35 +107,103 @@ internal static class FrameListInitializer
                 return SameElevation(line.StartPoint, line.EndPoint);
 
             case Polyline polyline when HasOnlyLineSegments(polyline):
+                int vertexCount = polyline.NumberOfVertices;
+                if (vertexCount == 0)
+                {
+                    break;
+                }
+
+                FramePoint[] polyPoints = new FramePoint[vertexCount];
+                Point3d firstPolyPoint = polyline.GetPoint3dAt(0);
+                double polyElevation = firstPolyPoint.Z;
+                polyPoints[0] = ToFramePoint(firstPolyPoint);
+                for (int index = 1; index < vertexCount; index++)
+                {
+                    Point3d vertex = polyline.GetPoint3dAt(index);
+                    if (Abs(vertex.Z - polyElevation) > CoordinateTolerance)
+                    {
+                        closed = false;
+                        points = [];
+                        return false;
+                    }
+
+                    polyPoints[index] = ToFramePoint(vertex);
+                }
+
                 closed = polyline.Closed;
-                Point3d[] vertices = Enumerable.Range(0, polyline.NumberOfVertices)
-                    .Select(polyline.GetPoint3dAt)
-                    .ToArray();
-                points = vertices.Select(ToFramePoint).ToArray();
-                return HasConstantElevation(vertices);
+                points = polyPoints;
+                return true;
 
             case Polyline2d polyline2d when polyline2d.PolyType == Poly2dType.SimplePoly:
-                List<Vertex2d> vertices2d = polyline2d
-                    .Cast<ObjectId>()
-                    .Select(id => (Vertex2d)transaction.GetObject(id, OpenMode.ForRead))
-                    .ToList();
-                if (HasBulges(vertices2d, polyline2d.Closed))
+                List<FramePoint> points2d = [];
+                double elevation2d = 0;
+                bool hasElevation2d = false;
+                bool prevHadBulge = false;
+                bool hasBulges = false;
+                foreach (ObjectId id in polyline2d)
+                {
+                    if (prevHadBulge)
+                    {
+                        hasBulges = true;
+                        break;
+                    }
+
+                    Vertex2d vertex = (Vertex2d)transaction.GetObject(id, OpenMode.ForRead);
+                    if (!hasElevation2d)
+                    {
+                        elevation2d = vertex.Position.Z;
+                        hasElevation2d = true;
+                    }
+                    else if (Abs(vertex.Position.Z - elevation2d) > CoordinateTolerance)
+                    {
+                        closed = false;
+                        points = [];
+                        return false;
+                    }
+
+                    points2d.Add(ToFramePoint(vertex.Position));
+                    prevHadBulge = Abs(vertex.Bulge) > 1e-9;
+                }
+
+                if (hasBulges || (polyline2d.Closed && prevHadBulge) || !hasElevation2d)
                 {
                     break;
                 }
 
                 closed = polyline2d.Closed;
-                points = vertices2d.Select(vertex => ToFramePoint(vertex.Position)).ToArray();
-                return HasConstantElevation(vertices2d.Select(vertex => vertex.Position));
+                points = [.. points2d];
+                return true;
 
             case Polyline3d polyline3d when polyline3d.PolyType == Poly3dType.SimplePoly:
-                Point3d[] vertices3d = polyline3d
-                    .Cast<ObjectId>()
-                    .Select(id => ((PolylineVertex3d)transaction.GetObject(id, OpenMode.ForRead)).Position)
-                    .ToArray();
+                List<FramePoint> points3d = [];
+                double elevation3d = 0;
+                bool hasElevation3d = false;
+                foreach (ObjectId id in polyline3d)
+                {
+                    Point3d position = ((PolylineVertex3d)transaction.GetObject(id, OpenMode.ForRead)).Position;
+                    if (!hasElevation3d)
+                    {
+                        elevation3d = position.Z;
+                        hasElevation3d = true;
+                    }
+                    else if (Abs(position.Z - elevation3d) > CoordinateTolerance)
+                    {
+                        closed = false;
+                        points = [];
+                        return false;
+                    }
+
+                    points3d.Add(ToFramePoint(position));
+                }
+
+                if (!hasElevation3d)
+                {
+                    break;
+                }
+
                 closed = polyline3d.Closed;
-                points = vertices3d.Select(ToFramePoint).ToArray();
-                return HasConstantElevation(vertices3d);
+                points = [.. points3d];
+                return true;
         }
 
         closed = false;
@@ -140,40 +218,6 @@ internal static class FrameListInitializer
         {
             SegmentType segmentType = polyline.GetSegmentType(index);
             if (segmentType is not SegmentType.Line and not SegmentType.Coincident)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool HasBulges(IReadOnlyList<Vertex2d> vertices, bool closed)
-    {
-        int segmentCount = closed ? vertices.Count : Max(0, vertices.Count - 1);
-        for (int index = 0; index < segmentCount; index++)
-        {
-            if (Abs(vertices[index].Bulge) > 1e-9)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasConstantElevation(IEnumerable<Point3d> points)
-    {
-        using IEnumerator<Point3d> enumerator = points.GetEnumerator();
-        if (!enumerator.MoveNext())
-        {
-            return false;
-        }
-
-        double elevation = enumerator.Current.Z;
-        while (enumerator.MoveNext())
-        {
-            if (Abs(enumerator.Current.Z - elevation) > CoordinateTolerance)
             {
                 return false;
             }

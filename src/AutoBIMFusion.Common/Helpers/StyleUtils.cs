@@ -153,21 +153,21 @@ public static class StyleUtils
             ? ts.TextSize.ToString("0.##", CultureInfo.InvariantCulture)
             : string.Empty;
 
-        var modifiers = (font.Bold ? "B" : string.Empty) + (font.Italic ? "I" : string.Empty);
-
-        var name = fontBase;
-
-        if (heightPart.Length > 0)
+        string modifiers = (font.Bold, font.Italic) switch
         {
-            name += "-" + heightPart;
-        }
+            (true, true) => "BI",
+            (true, false) => "B",
+            (false, true) => "I",
+            _ => string.Empty
+        };
 
-        if (modifiers.Length > 0)
+        return (heightPart.Length > 0, modifiers.Length > 0) switch
         {
-            name += "-" + modifiers;
-        }
-
-        return name;
+            (true, true) => $"{fontBase}-{heightPart}-{modifiers}",
+            (true, false) => $"{fontBase}-{heightPart}",
+            (false, true) => $"{fontBase}-{modifiers}",
+            _ => fontBase
+        };
     }
 
     /// <summary>
@@ -193,8 +193,11 @@ public static class StyleUtils
         }
 
         int len = candidate.Length;
+        int requiredLength = len + 16;
         // Allocate a few extra characters just in case the loop bound increases in the future
-        Span<char> buffer = stackalloc char[len + 16];
+        Span<char> buffer = requiredLength <= 256
+            ? stackalloc char[requiredLength]
+            : new char[requiredLength];
         candidate.AsSpan().CopyTo(buffer);
         buffer[len] = '_';
 

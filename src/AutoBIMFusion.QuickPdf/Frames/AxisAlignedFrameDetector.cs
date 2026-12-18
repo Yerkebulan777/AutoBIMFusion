@@ -52,10 +52,14 @@ internal static class AxisAlignedFrameDetector
                 continue;
             }
 
-            double minX = path.Points.Min(point => point.X);
-            double minY = path.Points.Min(point => point.Y);
-            double maxX = path.Points.Max(point => point.X);
-            double maxY = path.Points.Max(point => point.Y);
+            double minX = double.PositiveInfinity;
+            double minY = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity;
+            double maxY = double.NegativeInfinity;
+            for (int index = 0; index < path.Points.Count; index++)
+            {
+                IncludePoint(path.Points[index], ref minX, ref minY, ref maxX, ref maxY);
+            }
             double width = maxX - minX;
             double height = maxY - minY;
             if (!FitsPrintableSheet(width, height))
@@ -118,7 +122,16 @@ internal static class AxisAlignedFrameDetector
         List<DetectedFrame> distinct = [];
         foreach (DetectedFrame candidate in candidates)
         {
-            int matchIndex = distinct.FindIndex(frame => SameBounds(frame, candidate, tolerance));
+            int matchIndex = -1;
+            for (int index = 0; index < distinct.Count; index++)
+            {
+                if (SameBounds(distinct[index], candidate, tolerance))
+                {
+                    matchIndex = index;
+                    break;
+                }
+            }
+
             if (matchIndex < 0)
             {
                 distinct.Add(candidate);
@@ -126,7 +139,7 @@ internal static class AxisAlignedFrameDetector
             }
 
             DetectedFrame match = distinct[matchIndex];
-            int[] sourceIds = match.SourceIds.Concat(candidate.SourceIds).Distinct().OrderBy(id => id).ToArray();
+            int[] sourceIds = MergeSortedUniqueIds(match.SourceIds, candidate.SourceIds);
             distinct[matchIndex] = new DetectedFrame(
                 Min(match.MinX, candidate.MinX),
                 Min(match.MinY, candidate.MinY),
@@ -135,16 +148,55 @@ internal static class AxisAlignedFrameDetector
                 sourceIds);
         }
 
+        distinct.Sort((first, second) => Area(second).CompareTo(Area(first)));
         List<DetectedFrame> selected = [];
-        foreach (DetectedFrame candidate in distinct.OrderByDescending(Area))
+        foreach (DetectedFrame candidate in distinct)
         {
-            if (!selected.Any(outer => StrictlyContains(outer, candidate, tolerance)))
+            bool isContained = false;
+            for (int index = 0; index < selected.Count; index++)
+            {
+                if (StrictlyContains(selected[index], candidate, tolerance))
+                {
+                    isContained = true;
+                    break;
+                }
+            }
+
+            if (!isContained)
             {
                 selected.Add(candidate);
             }
         }
 
         return selected;
+    }
+
+    private static int[] MergeSortedUniqueIds(IReadOnlyList<int> first, IReadOnlyList<int> second)
+    {
+        List<int> merged = new(first.Count + second.Count);
+        for (int index = 0; index < first.Count; index++)
+        {
+            merged.Add(first[index]);
+        }
+
+        for (int index = 0; index < second.Count; index++)
+        {
+            merged.Add(second[index]);
+        }
+
+        merged.Sort();
+        int uniqueCount = 0;
+        for (int index = 0; index < merged.Count; index++)
+        {
+            if (uniqueCount == 0 || merged[index] != merged[uniqueCount - 1])
+            {
+                merged[uniqueCount++] = merged[index];
+            }
+        }
+
+        int[] result = new int[uniqueCount];
+        merged.CopyTo(0, result, 0, uniqueCount);
+        return result;
     }
 
     private static bool SameBounds(DetectedFrame first, DetectedFrame second, double tolerance)
@@ -180,7 +232,7 @@ internal static class AxisAlignedFrameDetector
     private static void AddLineFrames(
         IReadOnlyList<FramePath> paths,
         double tolerance,
-        ICollection<DetectedFrame> frames)
+        List<DetectedFrame> frames)
     {
         List<LineSpan> horizontal = [];
         List<LineSpan> vertical = [];
@@ -212,16 +264,21 @@ internal static class AxisAlignedFrameDetector
 
         EndpointIndex verticalEnds = new(vertical, tolerance);
         EndpointIndex horizontalEnds = new(horizontal, tolerance);
+        HashSet<LineSpan> leftCandidates = [];
+        HashSet<LineSpan> rightCandidates = [];
+        HashSet<LineSpan> oppositeCandidates = [];
         foreach (LineSpan baseSide in horizontal)
         {
-            foreach (LineSpan leftSide in verticalEnds.Find(baseSide.First))
+            verticalEnds.Find(baseSide.First, leftCandidates);
+            foreach (LineSpan leftSide in leftCandidates)
             {
                 if (!leftSide.TryGetOtherEnd(baseSide.First, tolerance, out FramePoint oppositeLeft))
                 {
                     continue;
                 }
 
-                foreach (LineSpan rightSide in verticalEnds.Find(baseSide.Second))
+                verticalEnds.Find(baseSide.Second, rightCandidates);
+                foreach (LineSpan rightSide in rightCandidates)
                 {
                     if (rightSide.SourceId == leftSide.SourceId ||
                         !rightSide.TryGetOtherEnd(baseSide.Second, tolerance, out FramePoint oppositeRight))
@@ -229,7 +286,8 @@ internal static class AxisAlignedFrameDetector
                         continue;
                     }
 
-                    foreach (LineSpan oppositeSide in horizontalEnds.Find(oppositeLeft))
+                    horizontalEnds.Find(oppositeLeft, oppositeCandidates);
+                    foreach (LineSpan oppositeSide in oppositeCandidates)
                     {
                         if (oppositeSide.SourceId == baseSide.SourceId ||
                             !oppositeSide.HasEndNear(oppositeLeft, tolerance) ||
@@ -250,19 +308,20 @@ internal static class AxisAlignedFrameDetector
         LineSpan second,
         LineSpan third,
         LineSpan fourth,
-        ICollection<DetectedFrame> frames)
+        List<DetectedFrame> frames)
     {
-        FramePoint[] points =
-        [
-            first.First, first.Second,
-            second.First, second.Second,
-            third.First, third.Second,
-            fourth.First, fourth.Second
-        ];
-        double minX = points.Min(point => point.X);
-        double minY = points.Min(point => point.Y);
-        double maxX = points.Max(point => point.X);
-        double maxY = points.Max(point => point.Y);
+        double minX = double.PositiveInfinity;
+        double minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity;
+        double maxY = double.NegativeInfinity;
+        IncludePoint(first.First, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(first.Second, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(second.First, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(second.Second, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(third.First, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(third.Second, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(fourth.First, ref minX, ref minY, ref maxX, ref maxY);
+        IncludePoint(fourth.Second, ref minX, ref minY, ref maxX, ref maxY);
         double width = maxX - minX;
         double height = maxY - minY;
         if (!FitsPrintableSheet(width, height))
@@ -272,12 +331,54 @@ internal static class AxisAlignedFrameDetector
 
         int[] sourceIds = [first.SourceId, second.SourceId, third.SourceId, fourth.SourceId];
         Array.Sort(sourceIds);
-        if (frames.Any(frame => frame.SourceIds.SequenceEqual(sourceIds)))
+        if (ContainsSourceIds(frames, sourceIds))
         {
             return;
         }
 
         frames.Add(new DetectedFrame(minX, minY, maxX, maxY, sourceIds));
+    }
+
+    private static void IncludePoint(
+        FramePoint point,
+        ref double minX,
+        ref double minY,
+        ref double maxX,
+        ref double maxY)
+    {
+        if (point.X < minX) minX = point.X;
+        if (point.Y < minY) minY = point.Y;
+        if (point.X > maxX) maxX = point.X;
+        if (point.Y > maxY) maxY = point.Y;
+    }
+
+    private static bool ContainsSourceIds(List<DetectedFrame> frames, int[] sortedSourceIds)
+    {
+        for (int index = 0; index < frames.Count; index++)
+        {
+            IReadOnlyList<int> existing = frames[index].SourceIds;
+            if (existing.Count != sortedSourceIds.Length)
+            {
+                continue;
+            }
+
+            bool allEqual = true;
+            for (int i = 0; i < sortedSourceIds.Length; i++)
+            {
+                if (existing[i] != sortedSourceIds[i])
+                {
+                    allEqual = false;
+                    break;
+                }
+            }
+
+            if (allEqual)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private sealed class LineSpan(int id, FramePoint start, FramePoint end)
@@ -341,10 +442,10 @@ internal static class AxisAlignedFrameDetector
             }
         }
 
-        internal IEnumerable<LineSpan> Find(FramePoint point)
+        internal void Find(FramePoint point, HashSet<LineSpan> found)
         {
+            found.Clear();
             var center = KeyFor(point);
-            HashSet<LineSpan> found = [];
             for (long offsetX = -1; offsetX <= 1; offsetX++)
             {
                 for (long offsetY = -1; offsetY <= 1; offsetY++)
@@ -361,8 +462,6 @@ internal static class AxisAlignedFrameDetector
                     }
                 }
             }
-
-            return found;
         }
 
         private void Add(FramePoint point, LineSpan span)

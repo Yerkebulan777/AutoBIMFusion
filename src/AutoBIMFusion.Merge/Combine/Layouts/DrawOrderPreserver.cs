@@ -16,7 +16,11 @@ internal static class DrawOrderPreserver
 
         if (sourceBtrId.IsNull || filterIds.Count == 0) return [];
 
-        HashSet<ObjectId> filter = [.. filterIds.Cast<ObjectId>()];
+        HashSet<ObjectId> filter = [];
+        foreach (ObjectId id in filterIds)
+        {
+            _ = filter.Add(id);
+        }
 
         using var trx = db.TransactionManager.StartTransaction();
         var btr = (BlockTableRecord)trx.GetObject(sourceBtrId, OpenMode.ForRead);

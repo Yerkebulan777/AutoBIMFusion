@@ -4,6 +4,7 @@ using AutoBIMFusion.Common.Helpers;
 using AutoBIMFusion.Merge.Combine.Layouts;
 using AutoBIMFusion.Merge.Diagnostics;
 using Serilog.Core;
+using Serilog.Events;
 using Exception = System.Exception;
 
 namespace AutoBIMFusion.Merge.Combine;
@@ -45,7 +46,10 @@ public sealed class BlockInserter(double gapPercent, Logger log)
             if (sourceIds.Count == 0) return null;
 
             var placementBounds = ExtentsUtils.ComputeLiveBounds(sourceDb, sourceIds) ?? sourceBounds;
-            log.Debug("{SourceName}: placement bounds {Bounds}", sourceName, ExtentsUtils.FormatExtents(placementBounds));
+            if (log.IsEnabled(LogEventLevel.Debug))
+            {
+                log.Debug("{SourceName}: placement bounds {Bounds}", sourceName, ExtentsUtils.FormatExtents(placementBounds));
+            }
 
             var insertPt = CalcInsertionPoint(placementBounds);
             var displacement = Matrix3d.Displacement(new Vector3d(insertPt.X, insertPt.Y, insertPt.Z));
@@ -120,6 +124,7 @@ public sealed class BlockInserter(double gapPercent, Logger log)
             targetDb.WblockCloneObjects(sourceIds, targetMsId, map, DuplicateRecordCloning.Ignore, false);
         }
 
+        HashSet<ObjectId> activeBlockDefinitions = [];
         foreach (IdPair pair in map)
         {
             if (!pair.IsCloned || !pair.IsPrimary) continue;
@@ -129,7 +134,7 @@ public sealed class BlockInserter(double gapPercent, Logger log)
                 ent.TransformBy(displacement);
                 clonedCount++;
 
-                var ext = ExtentsUtils.TryGetLiveExtents(ent, targetTr);
+                var ext = ExtentsUtils.TryGetLiveExtents(ent, targetTr, activeBlockDefinitions);
                 if (ext.HasValue)
                     worldBounds = worldBounds.HasValue
                         ? ExtentsUtils.Union(worldBounds.Value, ext.Value)
@@ -156,6 +161,11 @@ public sealed class BlockInserter(double gapPercent, Logger log)
         double linearScaleMultiplier,
         MergeDiagnosticContext? diagnosticContext)
     {
+        if (diagnosticContext is null || !MergeDiagnostics.IsEnabled())
+        {
+            return;
+        }
+
         var width = Max(0, placementBounds.MaxPoint.X - placementBounds.MinPoint.X);
         var height = Max(0, placementBounds.MaxPoint.Y - placementBounds.MinPoint.Y);
         var gap = CalcGap(placementBounds);

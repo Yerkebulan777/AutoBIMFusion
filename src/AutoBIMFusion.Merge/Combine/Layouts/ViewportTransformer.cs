@@ -2,6 +2,7 @@ using AutoBIMFusion.Common.Extensions;
 using AutoBIMFusion.Common.Helpers;
 using AutoBIMFusion.Merge.Diagnostics;
 using Serilog.Core;
+using Serilog.Events;
 using Exception = System.Exception;
 
 namespace AutoBIMFusion.Merge.Combine.Layouts;
@@ -36,9 +37,12 @@ internal static class ViewportTransformer
 
         var result = tMain * rMain * sMain * tPaper * sAux * rAux * tAux;
 
-        log.Debug(
-            "BuildMatrix aux#{AuxNumber} -> main#{MainNumber}: auxScale={AuxScale:F6}, mainScale={MainScale:F6}, auxTwist={AuxTwist:F6}, mainTwist={MainTwist:F6}, auxWindow={AuxWindow}",
-            aux.Number, main.Number, aux.CustomScale, main.CustomScale, aux.ViewTwist, main.ViewTwist, ExtentsUtils.FormatExtents(aux.ModelWindow));
+        if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            log.Debug(
+                "BuildMatrix aux#{AuxNumber} -> main#{MainNumber}: auxScale={AuxScale:F6}, mainScale={MainScale:F6}, auxTwist={AuxTwist:F6}, mainTwist={MainTwist:F6}, auxWindow={AuxWindow}",
+                aux.Number, main.Number, aux.CustomScale, main.CustomScale, aux.ViewTwist, main.ViewTwist, ExtentsUtils.FormatExtents(aux.ModelWindow));
+        }
 
         return result;
     }
@@ -60,9 +64,12 @@ internal static class ViewportTransformer
 
         var result = tMain * rMain * sMain * tPaper;
 
-        log.Debug(
-            "BuildPaperToMainMatrix main#{MainNumber}: mainScale={MainScale:F6}, mainTwist={MainTwist:F6}, centerPaper={CenterPaper}, viewCenter={ViewCenter}",
-            main.Number, main.CustomScale, main.ViewTwist, ExtentsUtils.FormatPoint(main.CenterPaper), ExtentsUtils.FormatPoint(main.ViewCenter));
+        if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            log.Debug(
+                "BuildPaperToMainMatrix main#{MainNumber}: mainScale={MainScale:F6}, mainTwist={MainTwist:F6}, centerPaper={CenterPaper}, viewCenter={ViewCenter}",
+                main.Number, main.CustomScale, main.ViewTwist, ExtentsUtils.FormatPoint(main.CenterPaper), ExtentsUtils.FormatPoint(main.ViewCenter));
+        }
 
         return result;
     }
@@ -81,7 +88,8 @@ internal static class ViewportTransformer
         ObjectIdCollection? clonedIdsToSkip = null)
     {
         Dictionary<string, int> errorTypes = [];
-        List<Dictionary<string, object?>> anomalySamples = [];
+        bool diagnosticsEnabled = diagnosticContext is not null && MergeDiagnostics.IsEnabled();
+        List<Dictionary<string, object?>>? anomalySamples = diagnosticsEnabled ? [] : null;
 
         var msId = SymbolUtilityServices.GetBlockModelSpaceId(db);
         var total = 0;
@@ -141,14 +149,17 @@ internal static class ViewportTransformer
                     "Scale anomaly: {EntityType} handle={Handle} diagonal {OldDiag:F2} -> {NewDiag:F2}",
                     entType, handle, oldDig, newDig);
 
-                    _ = MergeDiagnostics.TryAddSample(anomalySamples, new Dictionary<string, object?>
+                    if (anomalySamples is not null && anomalySamples.Count < MergeDiagnostics.DefaultSampleLimit)
                     {
-                        ["entityType"] = entType,
-                        ["handle"] = handle,
-                        ["oldDiagonal"] = oldDig,
-                        ["newDiagonal"] = newDig,
-                        ["diagonalRatio"] = digRatio
-                    });
+                        _ = MergeDiagnostics.TryAddSample(anomalySamples, new Dictionary<string, object?>
+                        {
+                            ["entityType"] = entType,
+                            ["handle"] = handle,
+                            ["oldDiagonal"] = oldDig,
+                            ["newDiagonal"] = newDig,
+                            ["diagonalRatio"] = digRatio
+                        });
+                    }
                 }
             }
             catch (Exception ex)
@@ -168,16 +179,19 @@ internal static class ViewportTransformer
             "[SCALE] total={Total}, transformed={Transformed}, viewportSkipped={ViewportSkipped}, hatchSkipped={HatchSkipped}",
             total, transformed, viewportSkipped, associativeHatchSkipped);
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "model.scaled", new Dictionary<string, object?>
+        if (diagnosticsEnabled)
         {
-            ["ratio"] = ratio,
-            ["total"] = total,
-            ["transformed"] = transformed,
-            ["viewportSkipped"] = viewportSkipped,
-            ["associativeHatchSkipped"] = associativeHatchSkipped,
-            ["errorTypes"] = errorTypes,
-            ["anomalySamples"] = anomalySamples
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "model.scaled", new Dictionary<string, object?>
+            {
+                ["ratio"] = ratio,
+                ["total"] = total,
+                ["transformed"] = transformed,
+                ["viewportSkipped"] = viewportSkipped,
+                ["associativeHatchSkipped"] = associativeHatchSkipped,
+                ["errorTypes"] = errorTypes,
+                ["anomalySamples"] = anomalySamples
+            });
+        }
 
         if (errorTypes.Count > 0)
         {
@@ -210,7 +224,7 @@ internal static class ViewportTransformer
             var ext = ExtentsUtils.TryGetExtents(ent);
             if (ext is null) continue;
 
-            result.Add(new ModelEntitySnapshot(id, ext.Value, ent.Handle.ToString(), ent.GetType().Name));
+            result.Add(new ModelEntitySnapshot(id, ext.Value, ent.Handle));
         }
 
         trx.Commit();
@@ -311,36 +325,47 @@ internal static class ViewportTransformer
             if (decision == ModelEntitySelection.OutsideWindow)
             {
                 outsideWindow++;
-                _ = MergeDiagnostics.TryAddSample(result.OutsideHandleSamples, entity.Handle);
+                TryAddHandleSample(result.OutsideHandleSamples, entity.Handle);
                 continue;
             }
 
             if (decision == ModelEntitySelection.SmallPartialOutsideWindow)
             {
                 smallPartialOutsideWindow++;
-                _ = MergeDiagnostics.TryAddSample(result.SmallPartialHandleSamples, entity.Handle);
+                TryAddHandleSample(result.SmallPartialHandleSamples, entity.Handle);
                 continue;
             }
 
             if (decision == ModelEntitySelection.HugeInMainWindow)
             {
                 skippedHugeObjects++;
-                _ = MergeDiagnostics.TryAddSample(result.HugeHandleSamples, entity.Handle);
+                TryAddHandleSample(result.HugeHandleSamples, entity.Handle);
                 continue;
             }
 
             _ = result.SelectedIds.Add(entity.Id);
-            _ = MergeDiagnostics.TryAddSample(result.SelectedHandleSamples, entity.Handle);
+            TryAddHandleSample(result.SelectedHandleSamples, entity.Handle);
         }
 
         result.OutsideWindow = outsideWindow;
         result.SmallPartialOutsideWindow = smallPartialOutsideWindow;
         result.SkippedHugeObjects = skippedHugeObjects;
 
-        log.Debug(
-            "SelectModelInside cached={Cached}, selected={Selected}, skippedHuge={SkippedHuge}, smallPartialOutside={SmallPartialOutside}, outsideWindow={OutsideWindow}, window={Window}",
-            modelEntities.Count, result.SelectedIds.Count, skippedHugeObjects, smallPartialOutsideWindow, outsideWindow, ExtentsUtils.FormatExtents(window));
+        if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            log.Debug(
+                "SelectModelInside cached={Cached}, selected={Selected}, skippedHuge={SkippedHuge}, smallPartialOutside={SmallPartialOutside}, outsideWindow={OutsideWindow}, window={Window}",
+                modelEntities.Count, result.SelectedIds.Count, skippedHugeObjects, smallPartialOutsideWindow, outsideWindow, ExtentsUtils.FormatExtents(window));
+        }
         return result;
+    }
+
+    private static void TryAddHandleSample(List<string> samples, Handle handle)
+    {
+        if (samples.Count < MergeDiagnostics.DefaultSampleLimit)
+        {
+            samples.Add(handle.ToString());
+        }
     }
 
     internal static ModelEntitySelection ClassifyModelEntityForViewport(
@@ -396,7 +421,7 @@ internal static class ViewportTransformer
     /// <summary>
     ///     Снимок состояния сущности модели, включая её идентификатор и границы.
     /// </summary>
-    internal sealed record ModelEntitySnapshot(ObjectId Id, Extents3d Extents, string Handle, string EntityType);
+    internal sealed record ModelEntitySnapshot(ObjectId Id, Extents3d Extents, Handle Handle);
 
     internal sealed class ModelSelectionResult : IDisposable
     {

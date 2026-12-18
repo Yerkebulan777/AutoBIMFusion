@@ -37,10 +37,46 @@ public static class ExtentsUtils
         ArgumentNullException.ThrowIfNull(ent);
         ArgumentNullException.ThrowIfNull(trx);
 
-        return TryGetLiveExtents(ent, trx, []);
+        if (ent.IsErased)
+        {
+            return null;
+        }
+
+        return ent is BlockReference blockRef
+            ? TryGetBlockReferenceLiveExtents(blockRef, trx, [])
+            : TryGetExtents(ent);
     }
 
-    private static Extents3d? TryGetLiveExtents(
+    internal static Extents3d? TryGetLiveExtents(
+        Entity ent,
+        Transaction trx,
+        HashSet<ObjectId> activeBlockDefinitions)
+    {
+        ArgumentNullException.ThrowIfNull(ent);
+        ArgumentNullException.ThrowIfNull(trx);
+        ArgumentNullException.ThrowIfNull(activeBlockDefinitions);
+
+        if (ent.IsErased)
+        {
+            return null;
+        }
+
+        if (ent is not BlockReference blockRef)
+        {
+            return TryGetExtents(ent);
+        }
+
+        try
+        {
+            return TryGetBlockReferenceLiveExtents(blockRef, trx, activeBlockDefinitions);
+        }
+        finally
+        {
+            activeBlockDefinitions.Clear();
+        }
+    }
+
+    private static Extents3d? TryGetLiveExtentsCore(
         Entity ent,
         Transaction trx,
         HashSet<ObjectId> activeBlockDefinitions)
@@ -50,21 +86,6 @@ public static class ExtentsUtils
             : ent is BlockReference blockRef
                 ? TryGetBlockReferenceLiveExtents(blockRef, trx, activeBlockDefinitions)
                 : TryGetExtents(ent);
-    }
-
-    private static Extents3d? TryGetLiveExtentsAndReset(
-        Entity ent,
-        Transaction trx,
-        HashSet<ObjectId> activeBlockDefinitions)
-    {
-        try
-        {
-            return TryGetLiveExtents(ent, trx, activeBlockDefinitions);
-        }
-        finally
-        {
-            activeBlockDefinitions.Clear();
-        }
     }
 
     private static Extents3d? TryGetBlockReferenceLiveExtents(
@@ -105,7 +126,7 @@ public static class ExtentsUtils
                     continue;
                 }
 
-                Extents3d? childExtents = TryGetLiveExtents(child, trx, activeBlockDefinitions);
+                Extents3d? childExtents = TryGetLiveExtentsCore(child, trx, activeBlockDefinitions);
                 if (!childExtents.HasValue)
                 {
                     continue;
@@ -370,7 +391,7 @@ public static class ExtentsUtils
                 continue;
             }
 
-            Extents3d? ext = TryGetLiveExtentsAndReset(ent, trx, activeBlockDefinitions);
+            Extents3d? ext = TryGetLiveExtents(ent, trx, activeBlockDefinitions);
             if (!ext.HasValue)
             {
                 continue;

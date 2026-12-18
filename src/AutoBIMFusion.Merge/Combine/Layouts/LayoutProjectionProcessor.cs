@@ -2,6 +2,7 @@ using AutoBIMFusion.Common.Drawing;
 using AutoBIMFusion.Common.Helpers;
 using AutoBIMFusion.Merge.Diagnostics;
 using Serilog.Core;
+using Serilog.Events;
 
 namespace AutoBIMFusion.Merge.Combine.Layouts;
 
@@ -22,17 +23,20 @@ internal static class LayoutProjectionProcessor
         var scale = ViewportScaleNormalizer.Normalize(mainOriginal.CustomScale, log);
         var mainNormalized = mainOriginal with { CustomScale = scale.WorkingCustomScale };
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "scale.normalized", new Dictionary<string, object?>
+        if (diagnosticContext is not null && MergeDiagnostics.IsEnabled())
         {
-            ["layoutName"] = layoutName,
-            ["mainViewportNumber"] = mainOriginal.Number,
-            ["originalCustomScale"] = mainOriginal.CustomScale,
-            ["workingCustomScale"] = scale.WorkingCustomScale,
-            ["geometryScale"] = scale.GeometryScale,
-            ["targetVisualScale"] = scale.TargetVisualScale,
-            ["linearScaleMultiplier"] = scale.LinearScaleMultiplier,
-            ["mainModelWindow"] = MergeDiagnostics.FormatExtents(mainOriginal.ModelWindow)
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "scale.normalized", new Dictionary<string, object?>
+            {
+                ["layoutName"] = layoutName,
+                ["mainViewportNumber"] = mainOriginal.Number,
+                ["originalCustomScale"] = mainOriginal.CustomScale,
+                ["workingCustomScale"] = scale.WorkingCustomScale,
+                ["geometryScale"] = scale.GeometryScale,
+                ["targetVisualScale"] = scale.TargetVisualScale,
+                ["linearScaleMultiplier"] = scale.LinearScaleMultiplier,
+                ["mainModelWindow"] = MergeDiagnostics.FormatExtents(mainOriginal.ModelWindow)
+            });
+        }
 
         var msId = SymbolUtilityServices.GetBlockModelSpaceId(db);
         using ObjectIdCollection allClonedIds = [];
@@ -104,14 +108,21 @@ internal static class LayoutProjectionProcessor
                 claimedSourceIds, allClonedIds, log, diagnosticContext);
         }
 
-        using var countTrx = db.TransactionManager.StartTransaction();
-        var msForCount = (BlockTableRecord)countTrx.GetObject(msId, OpenMode.ForRead);
-        var countAfter = msForCount.Cast<ObjectId>().Count();
-        countTrx.Commit();
+        if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            using var countTrx = db.TransactionManager.StartTransaction();
+            var msForCount = (BlockTableRecord)countTrx.GetObject(msId, OpenMode.ForRead);
+            var countAfter = 0;
+            foreach (var _ in msForCount)
+            {
+                countAfter++;
+            }
+            countTrx.Commit();
 
-        log.Debug(
-            "[AUX-VP] Processing complete: sources={Sources}, clones={Clones}, ModelSpace total after={TotalAfter}",
-            claimedSourceIds.Count, allClonedIds.Count, countAfter);
+            log.Debug(
+                "[AUX-VP] Processing complete: sources={Sources}, clones={Clones}, ModelSpace total after={TotalAfter}",
+                claimedSourceIds.Count, allClonedIds.Count, countAfter);
+        }
     }
 
     private static void ProjectAuxViewport(
@@ -132,41 +143,49 @@ internal static class LayoutProjectionProcessor
         var scaleMatrix = Matrix3d.Scaling(geometryScale, mainOriginal.ViewCenter);
         var matrix = scaleMatrix * auxToMain;
 
-        log.Debug(
-            "[AUX-VP-MATRIX] Aux#{AuxNumber}: geometryScale={GeometryScale:F6}, scaleCenter={ScaleCenter}, composedMatrix=true",
-            aux.Number, geometryScale, ExtentsUtils.FormatPoint(mainOriginal.ViewCenter));
+        if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            log.Debug(
+                "[AUX-VP-MATRIX] Aux#{AuxNumber}: geometryScale={GeometryScale:F6}, scaleCenter={ScaleCenter}, composedMatrix=true",
+                aux.Number, geometryScale, ExtentsUtils.FormatPoint(mainOriginal.ViewCenter));
+        }
 
         using var selection =
             ViewportTransformer.SelectModelInside(modelEntities, aux.ModelWindow, mainOriginal.ModelWindow, log);
 
         using var toClone = CollectUnclaimedObjectIds(selection.SelectedIds, claimedSourceIds, out var duplicateSkipped);
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "aux.selected", new Dictionary<string, object?>
+        if (diagnosticContext is not null && MergeDiagnostics.IsEnabled())
         {
-            ["auxViewportNumber"] = aux.Number,
-            ["cached"] = modelEntities.Count,
-            ["selected"] = selection.SelectedIds.Count,
-            ["toClone"] = toClone.Count,
-            ["duplicateSkipped"] = duplicateSkipped,
-            ["outsideWindow"] = selection.OutsideWindow,
-            ["smallPartialOutsideWindow"] = selection.SmallPartialOutsideWindow,
-            ["skippedHuge"] = selection.SkippedHugeObjects,
-            ["selectedHandleSamples"] = selection.SelectedHandleSamples,
-            ["outsideHandleSamples"] = selection.OutsideHandleSamples,
-            ["smallPartialHandleSamples"] = selection.SmallPartialHandleSamples,
-            ["hugeHandleSamples"] = selection.HugeHandleSamples,
-            ["window"] = MergeDiagnostics.FormatExtents(aux.ModelWindow)
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "aux.selected", new Dictionary<string, object?>
+            {
+                ["auxViewportNumber"] = aux.Number,
+                ["cached"] = modelEntities.Count,
+                ["selected"] = selection.SelectedIds.Count,
+                ["toClone"] = toClone.Count,
+                ["duplicateSkipped"] = duplicateSkipped,
+                ["outsideWindow"] = selection.OutsideWindow,
+                ["smallPartialOutsideWindow"] = selection.SmallPartialOutsideWindow,
+                ["skippedHuge"] = selection.SkippedHugeObjects,
+                ["selectedHandleSamples"] = selection.SelectedHandleSamples,
+                ["outsideHandleSamples"] = selection.OutsideHandleSamples,
+                ["smallPartialHandleSamples"] = selection.SmallPartialHandleSamples,
+                ["hugeHandleSamples"] = selection.HugeHandleSamples,
+                ["window"] = MergeDiagnostics.FormatExtents(aux.ModelWindow)
+            });
+        }
 
         if (toClone.Count == 0)
         {
             log.Debug(
-                $"Aux#{aux.Number}: candidates={selection.SelectedIds.Count}, duplicateSkipped={duplicateSkipped}, nothing to clone");
+                "Aux#{AuxNumber}: candidates={Candidates}, duplicateSkipped={DuplicateSkipped}, nothing to clone",
+                aux.Number, selection.SelectedIds.Count, duplicateSkipped);
             return;
         }
 
         log.Debug(
-            $"Aux#{aux.Number}: candidates={selection.SelectedIds.Count}, toClone={toClone.Count}, duplicateSkipped={duplicateSkipped}");
+            "Aux#{AuxNumber}: candidates={Candidates}, toClone={ToClone}, duplicateSkipped={DuplicateSkipped}",
+            aux.Number, selection.SelectedIds.Count, toClone.Count, duplicateSkipped);
 
         using var cloneResult =
             ViewportTransformer.DeepCloneAndTransform(db, toClone, msId, msId, matrix, log);
@@ -229,13 +248,16 @@ internal static class LayoutProjectionProcessor
 
             if (!paperBounds.HasValue)
             {
-                MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
+                if (diagnosticContext is not null && MergeDiagnostics.IsEnabled())
                 {
-                    ["layoutName"] = layoutName,
-                    ["paperEntityCount"] = layoutData.FilteredPaperIds.Count,
-                    ["frameBounds"] = null,
-                    ["resultBounds"] = null
-                });
+                    MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
+                    {
+                        ["layoutName"] = layoutName,
+                        ["paperEntityCount"] = layoutData.FilteredPaperIds.Count,
+                        ["frameBounds"] = null,
+                        ["resultBounds"] = null
+                    });
+                }
                 return new LayoutProjectionResult(null, ViewportScaleNormalizer.WorkingScaleMultiplier, 1.0);
             }
 
@@ -280,7 +302,7 @@ internal static class LayoutProjectionProcessor
         var paperIdsList = CollectPaperEntityIds(btr, viewportClass, clipEntityIds);
 
         // Поиск рамки-штампа и фильтрация в той же транзакции
-        var titleBlockBounds = BlockReferences.FindLargestBlockReferenceBoundsByArea(trx, paperIdsList.Cast<ObjectId>());
+        var titleBlockBounds = BlockReferences.FindLargestBlockReferenceBoundsByArea(trx, paperIdsList);
         var filteredIds = FilterEntitiesByBounds(trx, paperIdsList, titleBlockBounds);
 
         trx.Commit();
@@ -385,12 +407,15 @@ internal static class LayoutProjectionProcessor
             return;
         }
 
-        MergeDiagnostics.WriteEvent(diagnosticContext, "model.scaled", new Dictionary<string, object?>
+        if (diagnosticContext is not null && MergeDiagnostics.IsEnabled())
         {
-            ["ratio"] = geometryScale,
-            ["skipped"] = true,
-            ["reason"] = "geometryScale-is-one"
-        });
+            MergeDiagnostics.WriteEvent(diagnosticContext, "model.scaled", new Dictionary<string, object?>
+            {
+                ["ratio"] = geometryScale,
+                ["skipped"] = true,
+                ["reason"] = "geometryScale-is-one"
+            });
+        }
     }
 
     /// <summary>
@@ -409,12 +434,15 @@ internal static class LayoutProjectionProcessor
     {
         if (filteredIds.Count == 0 || paperBtrId.IsNull)
         {
-            MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
+            if (diagnosticContext is not null && MergeDiagnostics.IsEnabled())
             {
-                ["paperEntityCount"] = filteredIds.Count,
-                ["frameBounds"] = MergeDiagnostics.FormatExtents(frameBounds),
-                ["resultBounds"] = null
-            });
+                MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
+                {
+                    ["paperEntityCount"] = filteredIds.Count,
+                    ["frameBounds"] = MergeDiagnostics.FormatExtents(frameBounds),
+                    ["resultBounds"] = null
+                });
+            }
             return;
         }
 
@@ -424,14 +452,21 @@ internal static class LayoutProjectionProcessor
 
         BlockReferences.EraseBlockContents(db, paperBtrId);
 
-        var resultBounds = ComputeBounds(db, cloneResult.ClonedIds, log);
-        MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
+        if (diagnosticContext is not null && MergeDiagnostics.IsEnabled())
         {
-            ["paperEntityCount"] = filteredIds.Count,
-            ["clonedEntityCount"] = cloneResult.ClonedIds.Count,
-            ["frameBounds"] = MergeDiagnostics.FormatExtents(frameBounds),
-            ["resultBounds"] = MergeDiagnostics.FormatExtents(resultBounds)
-        });
+            var resultBounds = ComputeBounds(db, cloneResult.ClonedIds, log);
+            MergeDiagnostics.WriteEvent(diagnosticContext, "paper.moved", new Dictionary<string, object?>
+            {
+                ["paperEntityCount"] = filteredIds.Count,
+                ["clonedEntityCount"] = cloneResult.ClonedIds.Count,
+                ["frameBounds"] = MergeDiagnostics.FormatExtents(frameBounds),
+                ["resultBounds"] = MergeDiagnostics.FormatExtents(resultBounds)
+            });
+        }
+        else if (log.IsEnabled(LogEventLevel.Debug))
+        {
+            _ = ComputeBounds(db, cloneResult.ClonedIds, log);
+        }
     }
 
     private static Extents3d? TransformFrameBounds(Extents3d? frameBounds, Matrix3d matrix)
@@ -443,7 +478,7 @@ internal static class LayoutProjectionProcessor
     {
         var result = ExtentsUtils.ComputeBounds(db, entityIds);
 
-        if (result.HasValue)
+        if (result.HasValue && log.IsEnabled(LogEventLevel.Debug))
             log.Debug("ComputeBounds: entities={Count}, bounds={Bounds}", entityIds.Count, ExtentsUtils.FormatExtents(result.Value));
 
         return result;
