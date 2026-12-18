@@ -27,10 +27,29 @@ internal static class FrameSheetOrderTests
             [(0, 100), (100, 100)],
             Sheet(100, 100, height: 200), Sheet(0, 100, height: 20));
 
-        AssertOrder(
-            "center X takes precedence over left and right edges",
-            [(-100, 0), (0, 0), (100, 0)],
-            Sheet(0, 0, width: 50), Sheet(100, 0, width: 500), Sheet(-100, 0, width: 400));
+        DetectedFrame horA = new(0, 0, 400, 100, [1]);
+        DetectedFrame horB = new(120, 0, 220, 100, [2]);
+        DetectedFrame horC = new(40, 0, 120, 100, [3]);
+        AssertReferenceOrder(
+            "midpoint anchor X takes precedence over left edge and center X",
+            [horA, horB, horC],
+            [horC, horA, horB]);
+
+        DetectedFrame verA = new(-25, 0, 75, 400, [1]);
+        DetectedFrame verB = new(-25, 120, 75, 220, [2]);
+        DetectedFrame verC = new(-25, 40, 75, 120, [3]);
+        AssertReferenceOrder(
+            "midpoint anchor Y takes precedence over bottom edge and center Y",
+            [verA, verB, verC],
+            [verB, verA, verC]);
+
+        DetectedFrame top = new(0, 300, 100, 500, [1]);
+        DetectedFrame bottom = new(0, 100, 100, 250, [2]);
+        DetectedFrame tall = new(200, 0, 300, 420, [3]);
+        AssertReferenceOrder(
+            "tall frame overlapping two rows joins row with closer anchor Y",
+            [tall, bottom, top],
+            [top, bottom, tall]);
 
         AssertOrder(
             "small frame inside tall frame band joins its row",
@@ -80,12 +99,26 @@ internal static class FrameSheetOrderTests
         AssertOrder("3x2 shuffled grid", grid3x2Order, grid3x2);
         AssertOrder("reversed input keeps the same print order", grid3x2Order, [.. grid3x2.AsEnumerable().Reverse()]);
 
-        DetectedFrame first = new(-25, -25, 25, 25, [42]);
-        DetectedFrame second = new(-100, -50, 100, 50, [7]);
-        IReadOnlyList<DetectedFrame> sameCenter = FrameSheetOrder.Sort([first, second]);
-        if (sameCenter.Count != 2 || !ReferenceEquals(sameCenter[0], first) || !ReferenceEquals(sameCenter[1], second))
+        DetectedFrame first = new(-25, -25, 75, 75, [42]);
+        DetectedFrame second = new(-50, -100, 150, 300, [7]);
+        AssertReferenceOrder(
+            "equal anchors preserve detected frames and input order",
+            [first, second],
+            [first, second]);
+
+        DetectedFrame narrow = new(-25, -25, 25, 25, [1]);
+        DetectedFrame wide = new(-100, -50, 100, 50, [2]);
+        AssertReferenceOrder(
+            "same center orders wider frame first by midpoint anchor",
+            [narrow, wide],
+            [wide, narrow]);
+    }
+
+    private static void AssertReferenceOrder(string name, DetectedFrame[] input, DetectedFrame[] expected)
+    {
+        if (!FrameSheetOrder.Sort(input).SequenceEqual(expected))
         {
-            throw new InvalidOperationException("equal centers preserve detected frames and input order");
+            throw new InvalidOperationException(name);
         }
     }
 
