@@ -16,6 +16,15 @@
         <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
         <PublishMsi Condition="'$(PublishMsi)' == ''">true</PublishMsi>
         <SkipInstallerDependencyBuild Condition="'$(SkipInstallerDependencyBuild)' == ''">false</SkipInstallerDependencyBuild>
+        <RequireSigning Condition="'$(RequireSigning)' == ''">false</RequireSigning>
+        <SkipSigning Condition="'$(SkipSigning)' == ''">false</SkipSigning>
+        <_BothCertPropsExplicit Condition="'$(SignThumbprint)' != '' And '$(SignPfx)' != ''">true</_BothCertPropsExplicit>
+        <_BothCertEnvSet Condition="'$(SignThumbprint)' == '' And '$(SignPfx)' == '' And '$(AUTOBIMFUSION_SIGN_THUMBPRINT)' != '' And '$(AUTOBIMFUSION_SIGN_PFX)' != ''">true</_BothCertEnvSet>
+        <SignThumbprint Condition="'$(SignThumbprint)' == '' And '$(SignPfx)' == ''">$(AUTOBIMFUSION_SIGN_THUMBPRINT)</SignThumbprint>
+        <SignPfx Condition="'$(SignPfx)' == '' And '$(SignThumbprint)' == ''">$(AUTOBIMFUSION_SIGN_PFX)</SignPfx>
+        <TimestampUrl Condition="'$(TimestampUrl)' == ''">$(AUTOBIMFUSION_SIGN_TIMESTAMP_URL)</TimestampUrl>
+        <_RequireSigningArg Condition="'$(RequireSigning)' == 'true'">-RequireSigning</_RequireSigningArg>
+        <_SigningEnvVars>AUTOBIMFUSION_SIGN_THUMBPRINT=$(SignThumbprint);AUTOBIMFUSION_SIGN_PFX=$(SignPfx);AUTOBIMFUSION_SIGN_TIMESTAMP_URL=$(TimestampUrl)</_SigningEnvVars>
         <PayloadBuildType Condition="'$(InstallerYear)' != '' And $([System.String]::Copy('$(Configuration)').StartsWith('Debug'))">Debug</PayloadBuildType>
         <PayloadBuildType Condition="'$(PayloadBuildType)' == ''">Release</PayloadBuildType>
         <PublishMsiDir Condition="'$(PublishMsiDir)' == '' And '$(PayloadBuildType)' == 'Debug'">$(RepoRoot)out\installer\Debug\</PublishMsiDir>
@@ -56,7 +65,40 @@
         <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(RepoRoot)tools\Verify-InstallerPayload.ps1&quot; -PayloadDir &quot;$(PayloadDir)&quot; -Version &quot;$(Version)&quot; -Year $(InstallerYear)" />
     </Target>
 
-    <Target Name="PublishMsiArtifact" AfterTargets="Build" Condition="'$(InstallerYear)' != '' And '$(CoreConsoleDiagnostics)' != 'true' And '$(PublishMsi)' != 'false'">
+    <Target Name="ValidateSigningConfiguration"
+            BeforeTargets="PrepareForBuild;HarvestDirectory;BuildYearInstallers"
+            Condition="'$(CoreConsoleDiagnostics)' != 'true'">
+        <Error Condition="'$(RequireSigning)' == 'true' And '$(SkipSigning)' == 'true'"
+               Text="RequireSigning and SkipSigning cannot both be true." />
+        <Error Condition="'$(_BothCertPropsExplicit)' == 'true'"
+               Text="Specify only one of SignThumbprint or SignPfx, not both." />
+        <Error Condition="'$(_BothCertEnvSet)' == 'true'"
+               Text="Both AUTOBIMFUSION_SIGN_THUMBPRINT and AUTOBIMFUSION_SIGN_PFX are set; configure only one or pass -p:SignThumbprint / -p:SignPfx explicitly." />
+        <Error Condition="'$(RequireSigning)' == 'true' And '$(SignThumbprint)' == '' And '$(SignPfx)' == ''"
+               Text="Code signing is required (-p:RequireSigning=true), but no certificate is configured. Set AUTOBIMFUSION_SIGN_THUMBPRINT or AUTOBIMFUSION_SIGN_PFX (or run tools\New-SelfSignedCodeSignCert.ps1)." />
+    </Target>
+
+    <Target Name="SignInstallerPayload"
+            DependsOnTargets="EnsurePayload;ValidateSigningConfiguration"
+            BeforeTargets="PrepareForBuild;HarvestDirectory"
+            Condition="'$(InstallerYear)' != '' And '$(CoreConsoleDiagnostics)' != 'true' And ('$(PayloadBuildType)' == 'Release' Or '$(RequireSigning)' == 'true') And '$(SkipSigning)' != 'true'">
+        <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(RepoRoot)tools\Sign-AuthenticodeFiles.ps1&quot; -Directory &quot;$(PayloadDir.TrimEnd('\'))&quot; -Filter &quot;*.dll&quot; -SkipAlreadySigned $(_RequireSigningArg)"
+              EnvironmentVariables="$(_SigningEnvVars)" />
+    </Target>
+
+    <Target Name="SignBuiltMsi"
+            AfterTargets="Build"
+            Condition="'$(InstallerYear)' != '' And '$(CoreConsoleDiagnostics)' != 'true' And ('$(PayloadBuildType)' == 'Release' Or '$(RequireSigning)' == 'true') And '$(SkipSigning)' != 'true'">
+        <PropertyGroup>
+            <_MsiToSign Condition="Exists('$(TargetDir)$(OutputName).msi')">$(TargetDir)$(OutputName).msi</_MsiToSign>
+            <_MsiToSign Condition="'$(_MsiToSign)' == '' And Exists('$(TargetDir)en-US\$(OutputName).msi')">$(TargetDir)en-US\$(OutputName).msi</_MsiToSign>
+        </PropertyGroup>
+        <Error Condition="'$(_MsiToSign)' == ''" Text="MSI was not produced under $(TargetDir)." />
+        <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(RepoRoot)tools\Sign-AuthenticodeFiles.ps1&quot; -Files &quot;$(_MsiToSign)&quot; $(_RequireSigningArg)"
+              EnvironmentVariables="$(_SigningEnvVars)" />
+    </Target>
+
+    <Target Name="PublishMsiArtifact" DependsOnTargets="SignBuiltMsi" AfterTargets="Build" Condition="'$(InstallerYear)' != '' And '$(CoreConsoleDiagnostics)' != 'true' And '$(PublishMsi)' != 'false'">
         <PropertyGroup>
             <_MsiToPublish Condition="Exists('$(TargetDir)$(OutputName).msi')">$(TargetDir)$(OutputName).msi</_MsiToPublish>
             <_MsiToPublish Condition="'$(_MsiToPublish)' == '' And Exists('$(TargetDir)en-US\$(OutputName).msi')">$(TargetDir)en-US\$(OutputName).msi</_MsiToPublish>
@@ -72,7 +114,8 @@
 
     <Target Name="BuildYearInstallers">
         <Error Condition="'$(Configuration)' != 'Release'" Text="Select Release or an AutoCAD configuration A19-A27." />
-        <Exec Command="dotnet build &quot;$(MSBuildProjectFullPath)&quot; --configuration ReleaseA%(InstallerYearSuffix.Identity) --nologo -p:Platform=x64 -p:Version=$(Version) -p:PublishMsi=$(PublishMsi) -p:SkipInstallerDependencyBuild=$(SkipInstallerDependencyBuild)" />
+        <Exec Command="dotnet build &quot;$(MSBuildProjectFullPath)&quot; --configuration ReleaseA%(InstallerYearSuffix.Identity) --nologo -p:Platform=x64 -p:Version=$(Version) -p:PublishMsi=$(PublishMsi) -p:SkipInstallerDependencyBuild=$(SkipInstallerDependencyBuild) -p:RequireSigning=$(RequireSigning) -p:SkipSigning=$(SkipSigning)"
+              EnvironmentVariables="$(_SigningEnvVars)" />
     </Target>
     <Target Name="CleanYearInstallers">
         <Error Condition="'$(Configuration)' != 'Release'" Text="Select Release or an AutoCAD configuration A19-A27." />

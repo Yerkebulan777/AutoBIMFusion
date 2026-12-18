@@ -112,13 +112,21 @@ dotnet build AutoBIMFusion.slnx -c Release
 
 Перед установкой закройте AutoCAD. Пакеты разных лет ставятся и удаляются независимо.
 
-Подпись уже собранного MSI (необязательно, нужен `signtool` и сертификат):
+Сборки `Release` и `ReleaseA19`–`ReleaseA27` автоматически подписывают собственные DLL и `.msi` (используя `signtool.exe`, если установлен Windows SDK, или встроенный PowerShell `Set-AuthenticodeSignature`), если заданы `AUTOBIMFUSION_SIGN_THUMBPRINT` или `AUTOBIMFUSION_SIGN_PFX` (иначе выводится предупреждение `ABF0001` и собирается неподписанный `.msi`; `-p:RequireSigning=true` делает подпись обязательной, `-p:SkipSigning=true` отключает её).
+
+Для локального тестирования можно создать самоподписанный сертификат:
+
+```powershell
+.\tools\New-SelfSignedCodeSignCert.ps1 -ExportCerPath out\certs\AutoBIMFusion-LocalDev.cer
+```
+
+Также можно переподписать уже собранный `.msi` вручную:
 
 ```powershell
 .\tools\Build-Installer.ps1 -Year 2026
 ```
 
-Отпечаток берётся из `AUTOBIMFUSION_SIGN_THUMBPRINT` или `-SignThumbprint`.
+Отпечаток или файл сертификата берутся из `AUTOBIMFUSION_SIGN_THUMBPRINT` / `-SignThumbprint` или `AUTOBIMFUSION_SIGN_PFX` / `-SignPfx`.
 
 ## Проверка совместимости
 

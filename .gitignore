@@ -75,3 +75,9 @@ core
 venv/
 ENV/
 env/
+
+# Signing certificates
+*.pfx
+*.p12
+*.cer
+*.crt
