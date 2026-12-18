@@ -97,20 +97,20 @@ Headless не устанавливается автоматически и не 
 Суффикс конфигурации — год AutoCAD: `A19`…`A27`.
 
 ```powershell
-# Один год: собирает плагин и MSI
-dotnet build AutoBIMFusion.slnx -c ReleaseA26
-
-# Все девять MSI (2019–2027)
+# Единый MSI для всех версий AutoCAD (2019–2027)
 dotnet build AutoBIMFusion.slnx -c Release
+
+# Один выбранный год: собирает плагин и годовой MSI
+dotnet build AutoBIMFusion.slnx -c ReleaseA26
 ```
 
-Готовый файл: `out/installer/AutoBIMFusion-AutoCAD2026-1.0.0.msi`
+Готовые файлы: `out/installer/AutoBIMFusion-1.0.0.msi` (общий `Release`) и `out/installer/AutoBIMFusion-AutoCAD2026-1.0.0.msi` (годовой `ReleaseA26`).
 
-В Visual Studio: **ReleaseA26 | x64** → Собрать решение.
+В Visual Studio: **Release | x64** (общий установщик для всех версий) или **ReleaseA26 | x64** (один год) → Собрать решение.
 
 `DebugAxx` MSI не собирает.
 
-Перед установкой закройте AutoCAD. Пакеты разных лет ставятся и удаляются независимо.
+Перед установкой закройте AutoCAD. Годовые пакеты разных лет ставятся и удаляются независимо; при переходе между годовыми пакетами и общим установщиком удалите прежнюю установку вручную, чтобы избежать дублирования загрузки.
 
 Сборки `Release` и `ReleaseA19`–`ReleaseA27` автоматически подписывают собственные DLL и `.msi` (используя `signtool.exe`, если установлен Windows SDK, или встроенный PowerShell `Set-AuthenticodeSignature`), если заданы `AUTOBIMFUSION_SIGN_THUMBPRINT` или `AUTOBIMFUSION_SIGN_PFX` (иначе выводится предупреждение `ABF0001` и собирается неподписанный `.msi`; `-p:RequireSigning=true` делает подпись обязательной, `-p:SkipSigning=true` отключает её).
 
@@ -123,6 +123,10 @@ dotnet build AutoBIMFusion.slnx -c Release
 Также можно переподписать уже собранный `.msi` вручную:
 
 ```powershell
+# Общий MSI (Release)
+.\tools\Build-Installer.ps1
+
+# Годовой MSI (ReleaseA26)
 .\tools\Build-Installer.ps1 -Year 2026
 ```
 

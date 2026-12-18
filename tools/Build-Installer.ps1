@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateRange(2019, 2027)][int]$Year,
+    [Nullable[int]]$Year = $null,
     [ValidateSet('Debug', 'Release')]
     [string]$BuildType = 'Release',
     [string]$Version = '1.0.0',
@@ -14,19 +14,39 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $wixProject = Join-Path $repoRoot 'installer\AutoBIMFusion.Installer.wixproj'
-$configuration = "$BuildType`A$($Year - 2000)"
-$payload = Join-Path $repoRoot "out\installer\payload\$configuration\AutoBIMFusion.bundle"
-$releaseDir = if ($BuildType -eq 'Debug') { Join-Path $repoRoot 'out\installer\Debug' } else { Join-Path $repoRoot 'out\installer' }
-$releaseMsi = Join-Path $releaseDir "AutoBIMFusion-AutoCAD$Year-$Version.msi"
-if (-not (Test-Path -LiteralPath $payload -PathType Container) -or
-    -not (Test-Path -LiteralPath $releaseMsi -PathType Leaf)) {
-    throw "Build the installer first: dotnet build AutoBIMFusion.slnx -c $configuration"
+
+if ($null -ne $Year) {
+    if ($Year -lt 2019 -or $Year -gt 2027) {
+        throw "Year must be between 2019 and 2027 (got $Year)."
+    }
+    $configuration = "$BuildType`A$($Year - 2000)"
+    $msiPrefix = "AutoBIMFusion-AutoCAD$Year"
+    $bundleName = "AutoBIMFusion-$Year.bundle"
+    $releaseDir = if ($BuildType -eq 'Debug') { Join-Path $repoRoot 'out\installer\Debug' } else { Join-Path $repoRoot 'out\installer' }
 }
+else {
+    if ($BuildType -eq 'Debug') {
+        throw 'Combined installer supports only -BuildType Release. Specify -Year for DebugAxx builds.'
+    }
+    $configuration = 'Release'
+    $msiPrefix = 'AutoBIMFusion'
+    $bundleName = 'AutoBIMFusion.bundle'
+    $releaseDir = Join-Path $repoRoot 'out\installer'
+}
+
+$payload = Join-Path $repoRoot "out\installer\payload\$configuration\AutoBIMFusion.bundle"
+$releaseMsi = Join-Path $releaseDir "$msiPrefix-$Version.msi"
+$installHint = "$env:ProgramFiles\Autodesk\ApplicationPlugins\$bundleName"
 
 $explicitThumb = $PSBoundParameters.ContainsKey('SignThumbprint') -and -not [string]::IsNullOrWhiteSpace($SignThumbprint)
 $explicitPfx = $PSBoundParameters.ContainsKey('SignPfx') -and -not [string]::IsNullOrWhiteSpace($SignPfx)
 if ($explicitThumb -and $explicitPfx) {
     throw 'Specify only one of -SignThumbprint or -SignPfx, not both.'
+}
+
+if (-not (Test-Path -LiteralPath $payload -PathType Container) -or
+    -not (Test-Path -LiteralPath $releaseMsi -PathType Leaf)) {
+    throw "Build the installer first: dotnet build AutoBIMFusion.slnx -c $configuration"
 }
 if ($explicitThumb) {
     $SignPfx = ''
@@ -68,4 +88,4 @@ elseif (-not $SkipSign) {
 }
 
 Write-Host "MSI ready: $releaseMsi"
-Write-Host "Installs to: $env:ProgramFiles\Autodesk\ApplicationPlugins\AutoBIMFusion-$Year.bundle"
+Write-Host "Installs to: $installHint"

@@ -164,7 +164,80 @@ try {
     }
     if (-not $emptyFailed) { throw 'Scenario 8 empty directory did not throw expected error.' }
 
-    Write-Host "PASS: MSI automatic signing verified (no-cert, RequireSigning, conflicts, MS sig preservation, PFX override, Debug/headless, empty dir). Artifacts: $testRoot"
+    # 9. Combined Release signing -> signs all 9 years' DLLs, preserves Microsoft DLL in 2026, signs bin/pub MSI, extracted DLLs valid.
+    $combinedDir = Join-Path $testRoot 'sc9-combined'
+    $combinedPayload = Join-Path $testRoot 'combined-payload\AutoBIMFusion.bundle'
+    $yearBundles = @{}
+    foreach ($year in 2019..2027) {
+        $yearBundles[$year] = New-InstallerTestBundle -Root $combinedDir -Year $year
+    }
+    Copy-Item -LiteralPath $msDllSource -Destination (Join-Path $yearBundles[2026] 'Contents\System.Xml.Linq.dll')
+    [void](New-CombinedInstallerPayload -YearBundles $yearBundles -Destination $combinedPayload -Version '1.0.0')
+
+    $r9Out = & dotnet build $project -c Release --nologo -p:Platform=x64 -p:SkipInstallerDependencyBuild=true `
+        "-p:PayloadDir=$combinedPayload" "-p:OutputPath=$combinedDir\bin\" "-p:IntermediateOutputPath=$combinedDir\obj\" `
+        "-p:PublishMsiDir=$combinedDir\pub\" 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Scenario 9 combined Release signing failed: $($r9Out -join "`n")" }
+
+    $r9BinMsi = Join-Path $combinedDir 'bin\en-US\AutoBIMFusion.msi'
+    $r9PubMsi = Join-Path $combinedDir 'pub\AutoBIMFusion-1.0.0.msi'
+    Assert-Signed -Path (Join-Path $combinedPayload 'Contents\2019\AutoBIMFusion.dll') -Thumbprint $cert.Thumbprint
+    Assert-Signed -Path (Join-Path $combinedPayload 'Contents\2027\AutoBIMFusion.dll') -Thumbprint $cert.Thumbprint
+    Assert-PreservedMicrosoftSignature -Path (Join-Path $combinedPayload 'Contents\2026\System.Xml.Linq.dll') -ExpectedThumbprint $msOriginalSig.SignerCertificate.Thumbprint
+    Assert-Signed -Path $r9BinMsi -Thumbprint $cert.Thumbprint
+    Assert-Signed -Path $r9PubMsi -Thumbprint $cert.Thumbprint
+
+    $r9Extract = Join-Path $testRoot 'sc9-extract'
+    $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/a', $r9PubMsi, '/qn', "TARGETDIR=$r9Extract") -Wait -PassThru -NoNewWindow
+    if ($proc.ExitCode -ne 0) { throw "Scenario 9 msiexec /a extraction failed with exit code $($proc.ExitCode)." }
+    $ext2019 = Get-ChildItem -LiteralPath $r9Extract -Recurse -Filter 'AutoBIMFusion.dll' -File |
+        Where-Object { $_.DirectoryName -like '*\Contents\2019' } | Select-Object -First 1
+    $ext2027 = Get-ChildItem -LiteralPath $r9Extract -Recurse -Filter 'AutoBIMFusion.dll' -File |
+        Where-Object { $_.DirectoryName -like '*\Contents\2027' } | Select-Object -First 1
+    $extMs2026 = Get-ChildItem -LiteralPath $r9Extract -Recurse -Filter 'System.Xml.Linq.dll' -File |
+        Where-Object { $_.DirectoryName -like '*\Contents\2026' } | Select-Object -First 1
+    if ($null -eq $ext2019 -or $null -eq $ext2027 -or $null -eq $extMs2026) {
+        throw 'Scenario 9 extracted combined MSI missing expected year DLLs.'
+    }
+    Assert-Signed -Path $ext2019.FullName -Thumbprint $cert.Thumbprint
+    Assert-Signed -Path $ext2027.FullName -Thumbprint $cert.Thumbprint
+    Assert-PreservedMicrosoftSignature -Path $extMs2026.FullName -ExpectedThumbprint $msOriginalSig.SignerCertificate.Thumbprint
+
+    # 10. Non-destructive Build-Installer.ps1 parameter validation for combined vs yearly modes.
+    $buildInstaller = Join-Path $PSScriptRoot 'Build-Installer.ps1'
+    $debugCombinedFailed = $false
+    try { & $buildInstaller -BuildType Debug }
+    catch {
+        $debugCombinedFailed = ($_.Exception.Message -like '*Combined installer supports only -BuildType Release*')
+        if (-not $debugCombinedFailed) { throw "Scenario 10 unexpected Debug error: $($_.Exception.Message)" }
+    }
+    if (-not $debugCombinedFailed) { throw 'Scenario 10 accepted -BuildType Debug without -Year.' }
+
+    $bothCertsFailed = $false
+    try { & $buildInstaller -SignThumbprint 'ABC' -SignPfx 'test.pfx' }
+    catch {
+        $bothCertsFailed = ($_.Exception.Message -like '*Specify only one of -SignThumbprint or -SignPfx*')
+        if (-not $bothCertsFailed) { throw "Scenario 10 unexpected dual-cert error: $($_.Exception.Message)" }
+    }
+    if (-not $bothCertsFailed) { throw 'Scenario 10 accepted both -SignThumbprint and -SignPfx.' }
+
+    $missingCombinedFailed = $false
+    try { & $buildInstaller -Version '99.99.99' -SkipSign }
+    catch {
+        $missingCombinedFailed = ($_.Exception.Message -like '*dotnet build AutoBIMFusion.slnx -c Release*')
+        if (-not $missingCombinedFailed) { throw "Scenario 10 unexpected missing combined error: $($_.Exception.Message)" }
+    }
+    if (-not $missingCombinedFailed) { throw 'Scenario 10 did not report missing combined MSI.' }
+
+    $missingYearlyFailed = $false
+    try { & $buildInstaller -Year 2026 -Version '99.99.99' -SkipSign }
+    catch {
+        $missingYearlyFailed = ($_.Exception.Message -like '*dotnet build AutoBIMFusion.slnx -c ReleaseA26*')
+        if (-not $missingYearlyFailed) { throw "Scenario 10 unexpected missing yearly error: $($_.Exception.Message)" }
+    }
+    if (-not $missingYearlyFailed) { throw 'Scenario 10 did not report missing yearly MSI.' }
+
+    Write-Host "PASS: MSI automatic signing verified (no-cert, RequireSigning, conflicts, MS sig preservation, PFX override, Debug/headless, empty dir, combined Release, Build-Installer CLI). Artifacts: $testRoot"
 }
 finally {
     if ($tempPfxThumbprint -and (Test-Path -LiteralPath "Cert:\CurrentUser\My\$tempPfxThumbprint")) {

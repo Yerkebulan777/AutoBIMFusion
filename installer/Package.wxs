@@ -1,16 +1,34 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+    <?ifdef InstallerYear ?>
+    <?define PackageName = "AutoBIMFusion for AutoCAD $(var.InstallerYear)" ?>
+    <?define PackageUpgradeCode = "1553A50F-8C1B-4672-944A-435FA8B6$(var.InstallerYear)" ?>
+    <?define PackageSummary = "AutoCAD $(var.InstallerYear) plugin for batch DWG merge" ?>
+    <?define PackageRegKey = "Software\AutoBIMFusion\$(var.InstallerYear)" ?>
+    <?define BundleFolderName = "AutoBIMFusion-$(var.InstallerYear).bundle" ?>
+    <?define FeatureTitle = "AutoBIMFusion $(var.InstallerYear)" ?>
+    <?define FeatureDesc = "AutoCAD $(var.InstallerYear) plugin (MERGEDWG, QUICKPDF)" ?>
+    <?else ?>
+    <?define PackageName = "AutoBIMFusion" ?>
+    <?define PackageUpgradeCode = "1553A50F-8C1B-4672-944A-435FA8B68E52" ?>
+    <?define PackageSummary = "AutoCAD 2019-2027 plugin for batch DWG merge" ?>
+    <?define PackageRegKey = "Software\AutoBIMFusion" ?>
+    <?define BundleFolderName = "AutoBIMFusion.bundle" ?>
+    <?define FeatureTitle = "AutoBIMFusion" ?>
+    <?define FeatureDesc = "!(loc.FeatureDescription)" ?>
+    <?endif ?>
+
     <!-- Program Files is required for AutoCAD 2026+ (ProgramData is blocked).
          ProgramData is still the all-users Autoloader folder for 2019-2025.
          The MSI keeps one harvested copy in Program Files and mirrors it to ProgramData. -->
-    <Package Name="AutoBIMFusion for AutoCAD $(InstallerYear)"
+    <Package Name="$(var.PackageName)"
              Manufacturer="AutoBIMFusion"
-             Version="$(Version)"
-             UpgradeCode="1553A50F-8C1B-4672-944A-435FA8B6$(InstallerYear)"
+             Version="$(var.Version)"
+             UpgradeCode="$(var.PackageUpgradeCode)"
              Language="1033"
              Scope="perMachine">
-        <SummaryInformation Description="AutoCAD $(InstallerYear) plugin for batch DWG merge"
+        <SummaryInformation Description="$(var.PackageSummary)"
                             Manufacturer="AutoBIMFusion" />
 
         <!-- Same 1.0.0 rebuilds replace the previous install instead of registering a second product. -->
@@ -29,13 +47,18 @@
         <Property Id="INSTALLFOLDER_PROP" Secure="yes">
             <RegistrySearch Id="FindInstallFolder"
                             Root="HKLM"
-                            Key="Software\AutoBIMFusion\$(InstallerYear)"
+                            Key="$(var.PackageRegKey)"
                             Name="InstallFolder"
                             Type="raw" />
         </Property>
+        <?ifndef InstallerYear ?>
+        <Property Id="PERUSERPLUGINFOLDER"
+                  Secure="yes"
+                  Value="[%APPDATA]\Autodesk\ApplicationPlugins\AutoBIMFusion.bundle" />
+        <?endif ?>
         <Property Id="PROGRAMDATAPLUGINFOLDER"
                   Secure="yes"
-                  Value="[%ProgramData]\Autodesk\ApplicationPlugins\AutoBIMFusion-$(InstallerYear).bundle" />
+                  Value="[%ProgramData]\Autodesk\ApplicationPlugins\$(var.BundleFolderName)" />
 
         <util:CloseApplication Id="CloseAcad"
                                Target="acad.exe"
@@ -62,33 +85,37 @@
         <StandardDirectory Id="ProgramFiles64Folder">
             <Directory Id="AutodeskFolder" Name="Autodesk">
                 <Directory Id="ApplicationPluginsFolder" Name="ApplicationPlugins">
-                    <Directory Id="INSTALLFOLDER" Name="AutoBIMFusion-$(InstallerYear).bundle" />
+                    <Directory Id="INSTALLFOLDER" Name="$(var.BundleFolderName)" />
                 </Directory>
             </Directory>
         </StandardDirectory>
         <StandardDirectory Id="CommonAppDataFolder">
             <Directory Id="AutodeskCommonDataFolder" Name="Autodesk">
                 <Directory Id="ProgramDataPluginsFolder" Name="ApplicationPlugins">
-                    <Directory Id="PROGRAMDATAINSTALLFOLDER" Name="AutoBIMFusion-$(InstallerYear).bundle" />
+                    <Directory Id="PROGRAMDATAINSTALLFOLDER" Name="$(var.BundleFolderName)" />
                 </Directory>
             </Directory>
         </StandardDirectory>
 
         <Component Id="CleanupOldLocations" Directory="INSTALLFOLDER" Guid="*">
             <RegistryValue Root="HKLM"
-                           Key="Software\AutoBIMFusion\$(InstallerYear)"
+                           Key="$(var.PackageRegKey)"
                            Name="InstallFolder"
                            Type="string"
                            Value="[INSTALLFOLDER]"
                            KeyPath="yes" />
             <util:RemoveFolderEx Property="INSTALLFOLDER_PROP" On="uninstall" />
-            <!-- Only this year's paths belong to this MSI; never remove another year's bundle. -->
+            <?ifndef InstallerYear ?>
+            <!-- Per-user debug deploys use the same ProductCode and would hide the MSI bundle. -->
+            <util:RemoveFolderEx Property="PERUSERPLUGINFOLDER" On="install" />
+            <?endif ?>
+            <!-- Remove only this package's ProgramData bundle; never touch other packages. -->
             <util:RemoveFolderEx Property="PROGRAMDATAPLUGINFOLDER" On="both" />
             <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
         </Component>
         <Component Id="ProgramDataBundleFolder" Directory="PROGRAMDATAINSTALLFOLDER" Guid="*">
             <RegistryValue Root="HKLM"
-                           Key="Software\AutoBIMFusion\$(InstallerYear)"
+                           Key="$(var.PackageRegKey)"
                            Name="ProgramDataFolder"
                            Type="string"
                            Value="[PROGRAMDATAINSTALLFOLDER]"
@@ -113,8 +140,8 @@
         </InstallExecuteSequence>
 
         <Feature Id="Plugin"
-                 Title="AutoBIMFusion $(InstallerYear)"
-                 Description="AutoCAD $(InstallerYear) plugin (MERGEDWG, QUICKPDF)"
+                 Title="$(var.FeatureTitle)"
+                 Description="$(var.FeatureDesc)"
                  Level="1"
                  AllowAbsent="no"
                  AllowAdvertise="no">

@@ -14,7 +14,7 @@ Solution uses the **new `.slnx` format** (XML, not legacy `.sln`). `dotnet build
 dotnet build AutoBIMFusion.slnx -c DebugA26
 dotnet clean AutoBIMFusion.slnx -c DebugA26
 
-# Separate yearly MSIs: Release builds all nine; desktop ReleaseAxx builds one.
+# Combined MSI (all 2019–2027) or single-year MSI: Release builds combined; desktop ReleaseAxx builds one year.
 dotnet build AutoBIMFusion.slnx -c Release
 dotnet build AutoBIMFusion.slnx -c ReleaseA23
 
@@ -22,9 +22,9 @@ dotnet build AutoBIMFusion.slnx -c ReleaseA23
 dotnet build AutoBIMFusion.slnx -c DebugA26 /p:CoreConsoleDiagnostics=true
 ```
 
-`Release` builds only `installer/AutoBIMFusion.Installer.wixproj`, which builds nine separate yearly MSIs. Desktop `ReleaseA19`–`ReleaseA27` build only the selected year and its MSI, after the solution plugin build. `DebugAxx` and headless builds do not build MSI. Each year restores its own NuGet packages; payload, output and intermediate directories are isolated by year/configuration. Artifacts: `out/installer/AutoBIMFusion-AutoCAD2020-1.0.0.msi` and `installer/bin/x64/ReleaseA20/en-US/` for 2020. DLL/manifest validation is mandatory even with `SkipInstallerDependencyBuild=true`.
+`Release` builds only `installer/AutoBIMFusion.Installer.wixproj`, which builds one combined MSI (`out/installer/AutoBIMFusion-1.0.0.msi` and `installer/bin/x64/Release/en-US/AutoBIMFusion.msi`) bundling all AutoCAD 2019–2027 builds (`AutoBIMFusion.bundle` with `./Contents/2019/AutoBIMFusion.dll`..`./Contents/2027/AutoBIMFusion.dll`). Desktop `ReleaseA19`–`ReleaseA27` build only the selected year and its MSI, after the solution plugin build. `DebugAxx` and headless builds do not build MSI. Each year restores its own NuGet packages; payload, output and intermediate directories are isolated by year/configuration. Yearly artifacts: `out/installer/AutoBIMFusion-AutoCAD2020-1.0.0.msi` and `installer/bin/x64/ReleaseA20/en-US/` for 2020. DLL/manifest validation is mandatory even with `SkipInstallerDependencyBuild=true`.
 
-Yearly MSI installations coexist. Bundle folders are `AutoBIMFusion-<year>.bundle` in Program Files and `%ProgramData%\Autodesk\ApplicationPlugins`; registry keys and MSI/bundle identities are year-specific. Upgrade/uninstall owns only that year. Preserve other years, the old shared MSI and per-user debug installs. When migrating from the old shared MSI, uninstall it explicitly to avoid duplicate loading. Release MSI builds (`Release` and `ReleaseA19`–`ReleaseA27`) automatically sign payload DLLs and the `.msi` when `AUTOBIMFUSION_SIGN_THUMBPRINT` or `AUTOBIMFUSION_SIGN_PFX` is set (warns and builds unsigned otherwise; use `-p:RequireSigning=true` to enforce signing, `-p:SkipSigning=true` to bypass, and `tools/New-SelfSignedCodeSignCert.ps1` to generate a local self-signed dev cert). `tools/Build-Installer.ps1 -Year <year>` can also sign an already built yearly package.
+Yearly MSI installations coexist (`AutoBIMFusion-<year>.bundle` in Program Files and `%ProgramData%\Autodesk\ApplicationPlugins`; registry keys and MSI/bundle identities are year-specific, and upgrade/uninstall owns only that year). The combined `Release` MSI installs `AutoBIMFusion.bundle` into Program Files and `%ProgramData%\Autodesk\ApplicationPlugins`, uses `Software\AutoBIMFusion` and `UpgradeCode=1553A50F-8C1B-4672-944A-435FA8B68E52`, and cleans up per-user debug `%AppData%\Autodesk\ApplicationPlugins\AutoBIMFusion.bundle` on install. Uninstall any yearly MSIs before installing the combined MSI (and vice versa) to avoid duplicate loading. Release MSI builds (`Release` and `ReleaseA19`–`ReleaseA27`) automatically sign payload DLLs and the `.msi` when `AUTOBIMFUSION_SIGN_THUMBPRINT` or `AUTOBIMFUSION_SIGN_PFX` is set (warns and builds unsigned otherwise; use `-p:RequireSigning=true` to enforce signing, `-p:SkipSigning=true` to bypass, and `tools/New-SelfSignedCodeSignCert.ps1` to generate a local self-signed dev cert). `tools/Build-Installer.ps1` signs an already built combined package (or pass `-Year <year>` for a yearly package).
 
 Only `src/AutoBIMFusion.Plugin` creates and deploys the `.bundle` to `%AppData%\Autodesk\ApplicationPlugins\AutoBIMFusion.bundle`.
 Desktop `dotnet clean` removes it. Headless builds/cleans do not deploy or remove the desktop installation.
@@ -70,7 +70,7 @@ There is **no CI pipeline**.
 
 ## Hard constraints (never violate)
 
-- Plugin/debug autoload names stay stable: `AutoBIMFusion.bundle`, `AutoBIMFusion.dll`, `./Contents/AutoBIMFusion.dll`. Yearly MSI bundles use `AutoBIMFusion-<year>.bundle` and `./Contents/<year>/AutoBIMFusion.dll`, with one matching year in `PackageContents.xml`.
+- Plugin/debug autoload names stay stable: `AutoBIMFusion.bundle`, `AutoBIMFusion.dll`, `./Contents/AutoBIMFusion.dll`. Combined `Release` MSI bundles use `AutoBIMFusion.bundle` and `./Contents/<year>/AutoBIMFusion.dll` with all nine years (2019–2027) in `PackageContents.xml`; yearly MSI bundles use `AutoBIMFusion-<year>.bundle` and `./Contents/<year>/AutoBIMFusion.dll` with one matching year in `PackageContents.xml`.
 - Never copy host DLLs to output. AutoCAD/Civil/Plant assemblies must use `ExcludeAssets="runtime"` (NuGet) or `<Private>false</Private>` (direct refs).
 - All AutoCAD API calls must stay on the main thread. The API is not thread-safe.
 - **`DocumentLock` required for every write:** `using (doc.LockDocument()) { ... }`

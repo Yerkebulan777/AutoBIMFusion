@@ -205,10 +205,14 @@ try {
             $signArgs += @('/f', $normalizedPfx)
             if (-not [string]::IsNullOrEmpty($SignPfxPassword)) { $signArgs += @('/p', $SignPfxPassword) }
         }
-        $filesToSignArray = @($filesToSign.ToArray())
-        & $signTool @signArgs @filesToSignArray
-        if ($LASTEXITCODE -ne 0) {
-            throw "Authenticode signing via signtool.exe failed with exit code $LASTEXITCODE."
+        $batchSize = 25
+        for ($i = 0; $i -lt $filesToSign.Count; $i += $batchSize) {
+            $end = [Math]::Min($i + $batchSize - 1, $filesToSign.Count - 1)
+            $batch = @($filesToSign.GetRange($i, $end - $i + 1))
+            & $signTool @signArgs @batch
+            if ($LASTEXITCODE -ne 0) {
+                throw "Authenticode signing via signtool.exe failed with exit code $LASTEXITCODE."
+            }
         }
         foreach ($file in $filesToSign) { $signedResults[$file] = Get-AuthenticodeSignature -LiteralPath $file }
     }

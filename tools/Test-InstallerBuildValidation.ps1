@@ -65,4 +65,47 @@ $output = & dotnet msbuild $project -t:Build -nologo '-p:Configuration=ReleaseA2
 if ($LASTEXITCODE -ne 0) { throw "Headless build entered MSI packaging: $output" }
 if (Test-Path -LiteralPath (Join-Path $testRoot 'headless')) { throw 'Headless build created installer output.' }
 
-Write-Host "PASS: MSI gate rejects stub DLLs, malformed dependencies, wrong series and missing years; headless skips MSI. Artifacts: $testRoot"
+# Combined Release configuration validation: EnsurePayload accepts 9-year payload, rejects stubs/missing years/wrong series, and headless skips cleanly.
+$combinedPayload = Join-Path $testRoot 'combined\AutoBIMFusion.bundle'
+$yearBundles = @{}
+foreach ($year in 2019..2027) {
+    $yearBundles[$year] = New-InstallerTestBundle -Root $testRoot -Year $year
+}
+[void](New-CombinedInstallerPayload -YearBundles $yearBundles -Destination $combinedPayload -Version '1.0.0')
+
+$combinedArgs = @('msbuild', $project, '-t:EnsurePayload', '-nologo', '-p:Configuration=Release',
+    '-p:SkipInstallerDependencyBuild=true', "-p:PayloadDir=$combinedPayload")
+$output = & dotnet @combinedArgs 2>&1
+if ($LASTEXITCODE -ne 0) { throw "Valid combined payload was rejected: $output" }
+
+$stub2025 = Join-Path $combinedPayload 'Contents\2025\Serilog.dll'
+$valid2025 = [IO.File]::ReadAllBytes($stub2025)
+[IO.File]::WriteAllText($stub2025, 'MZ-not-a-managed-assembly')
+$output = & dotnet @combinedArgs 2>&1
+if ($LASTEXITCODE -eq 0) { throw 'Combined EnsurePayload accepted a malformed dependency DLL.' }
+if (($output -join "`n") -notlike '*Invalid managed DLL*') { throw "Unexpected combined stub failure: $output" }
+[IO.File]::WriteAllBytes($stub2025, $valid2025)
+
+$combinedManifestPath = Join-Path $combinedPayload 'PackageContents.xml'
+$origCombinedXml = Get-Content -LiteralPath $combinedManifestPath -Raw
+[xml]$missingYearXml = $origCombinedXml
+$node2027 = $missingYearXml.SelectSingleNode('/ApplicationPackage/Components[ComponentEntry/@ModuleName="./Contents/2027/AutoBIMFusion.dll"]')
+[void]$node2027.ParentNode.RemoveChild($node2027)
+$missingYearXml.Save($combinedManifestPath)
+$output = & dotnet @combinedArgs 2>&1
+if ($LASTEXITCODE -eq 0) { throw 'Combined EnsurePayload accepted a payload missing AutoCAD 2027.' }
+
+[xml]$wrongSeriesXml = $origCombinedXml
+$wrongSeriesXml.SelectSingleNode('/ApplicationPackage/Components[ComponentEntry/@ModuleName="./Contents/2020/AutoBIMFusion.dll"]/RuntimeRequirements').SetAttribute('SeriesMin', 'R25.1')
+$wrongSeriesXml.Save($combinedManifestPath)
+$output = & dotnet @combinedArgs 2>&1
+if ($LASTEXITCODE -eq 0) { throw 'Combined EnsurePayload accepted wrong AutoCAD 2020 SeriesMin.' }
+$origCombinedXml | Set-Content -LiteralPath $combinedManifestPath -Encoding UTF8
+
+$output = & dotnet msbuild $project -t:Build -nologo '-p:Configuration=Release' `
+    '-p:CoreConsoleDiagnostics=true' '-p:SkipInstallerDependencyBuild=true' "-p:PayloadDir=$combinedPayload" `
+    "-p:OutputPath=$testRoot\headless-release\" "-p:IntermediateOutputPath=$testRoot\headless-release-obj\" 2>&1
+if ($LASTEXITCODE -ne 0) { throw "Headless Release build entered MSI packaging: $output" }
+if (Test-Path -LiteralPath (Join-Path $testRoot 'headless-release')) { throw 'Headless Release build created installer output.' }
+
+Write-Host "PASS: MSI gate rejects stub DLLs, malformed dependencies, wrong series and missing years for yearly and combined Release; headless skips MSI. Artifacts: $testRoot"

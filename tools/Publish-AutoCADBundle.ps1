@@ -32,12 +32,25 @@ try {
     Copy-Item -LiteralPath $source -Destination $stage -Recurse
     [xml]$manifest = Get-Content -LiteralPath (Join-Path $stage 'PackageContents.xml') -Raw
     $entries = @($manifest.SelectNodes('/ApplicationPackage/Components/ComponentEntry'))
-    if ($entries.Count -ne 1 -or
-        $entries[0].GetAttribute('ModuleName') -notmatch '^\./Contents/(20(?:19|2[0-7])/)?AutoBIMFusion\.dll$') {
+    if ($entries.Count -eq 0) {
         throw 'Invalid bundle entry point.'
     }
-    $module = Join-Path $stage $entries[0].GetAttribute('ModuleName').Substring(2)
-    Assert-AutoCADPluginContents -ContentsDir (Split-Path $module -Parent) -Context $stage
+    $pattern = if ($entries.Count -eq 1) {
+        '^\./Contents/(20(?:19|2[0-7])/)?AutoBIMFusion\.dll$'
+    }
+    else {
+        '^\./Contents/(20(?:19|2[0-7]))/AutoBIMFusion\.dll$'
+    }
+    $seenModules = @{}
+    foreach ($entry in $entries) {
+        $moduleName = $entry.GetAttribute('ModuleName')
+        if ($moduleName -notmatch $pattern -or $seenModules.ContainsKey($moduleName)) {
+            throw 'Invalid bundle entry point.'
+        }
+        $seenModules[$moduleName] = $true
+        $module = Join-Path $stage $moduleName.Substring(2)
+        Assert-AutoCADPluginContents -ContentsDir (Split-Path $module -Parent) -Context $stage
+    }
     foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
         $relative = $file.FullName.Substring($source.Length + 1)
         $originalHash = (Get-FileHash -LiteralPath $file.FullName).Hash
