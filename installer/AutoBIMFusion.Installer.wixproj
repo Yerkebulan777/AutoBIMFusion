@@ -16,7 +16,7 @@
         <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
         <PublishMsi Condition="'$(PublishMsi)' == ''">true</PublishMsi>
         <SkipInstallerDependencyBuild Condition="'$(SkipInstallerDependencyBuild)' == ''">false</SkipInstallerDependencyBuild>
-        <PayloadBuildType Condition="'$(Configuration)' == 'Debug' Or $([System.String]::Copy('$(Configuration)').StartsWith('Debug'))">Debug</PayloadBuildType>
+        <PayloadBuildType Condition="'$(InstallerYear)' != '' And $([System.String]::Copy('$(Configuration)').StartsWith('Debug'))">Debug</PayloadBuildType>
         <PayloadBuildType Condition="'$(PayloadBuildType)' == ''">Release</PayloadBuildType>
         <PublishMsiDir Condition="'$(PublishMsiDir)' == '' And '$(PayloadBuildType)' == 'Debug'">$(RepoRoot)out\installer\Debug\</PublishMsiDir>
         <PublishMsiDir Condition="'$(PublishMsiDir)' == ''">$(RepoRoot)out\installer\</PublishMsiDir>
@@ -51,7 +51,7 @@
 
     <Target Name="EnsurePayload" BeforeTargets="PrepareForBuild;HarvestDirectory" Condition="'$(InstallerYear)' != '' And '$(CoreConsoleDiagnostics)' != 'true'">
         <Error Condition="!Exists('$(PayloadDir)\PackageContents.xml') Or !Exists('$(PayloadDir)\Contents')"
-               Text="Installer payload missing at $(PayloadDir). Build this project with Configuration=Release (or Debug), or pass -p:PayloadDir=... -p:SkipInstallerDependencyBuild=true." />
+               Text="Installer payload missing at $(PayloadDir). Build this project with Configuration=$(Configuration) (without SkipInstallerDependencyBuild=true), or pass -p:PayloadDir=... -p:SkipInstallerDependencyBuild=true." />
         <!-- Also mandatory when repacking signed DLLs with SkipInstallerDependencyBuild=true. -->
         <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(RepoRoot)tools\Verify-InstallerPayload.ps1&quot; -PayloadDir &quot;$(PayloadDir)&quot; -Version &quot;$(Version)&quot; -Year $(InstallerYear)" />
     </Target>
@@ -71,15 +71,16 @@
     </Target>
 
     <Target Name="BuildYearInstallers">
-        <Error Condition="'$(Configuration)' != 'Release' And '$(Configuration)' != 'Debug'" Text="Select Release, Debug, or an AutoCAD configuration A19-A27." />
-        <Exec Command="dotnet build &quot;$(MSBuildProjectFullPath)&quot; --configuration $(PayloadBuildType)A%(InstallerYearSuffix.Identity) --nologo -p:Platform=x64 -p:Version=$(Version) -p:PublishMsi=$(PublishMsi) -p:SkipInstallerDependencyBuild=$(SkipInstallerDependencyBuild)" />
+        <Error Condition="'$(Configuration)' != 'Release'" Text="Select Release or an AutoCAD configuration A19-A27." />
+        <Exec Command="dotnet build &quot;$(MSBuildProjectFullPath)&quot; --configuration ReleaseA%(InstallerYearSuffix.Identity) --nologo -p:Platform=x64 -p:Version=$(Version) -p:PublishMsi=$(PublishMsi) -p:SkipInstallerDependencyBuild=$(SkipInstallerDependencyBuild)" />
     </Target>
     <Target Name="CleanYearInstallers">
-        <Exec Command="dotnet clean &quot;$(MSBuildProjectFullPath)&quot; --configuration $(PayloadBuildType)A%(InstallerYearSuffix.Identity) --nologo -p:Platform=x64" />
+        <Error Condition="'$(Configuration)' != 'Release'" Text="Select Release or an AutoCAD configuration A19-A27." />
+        <Exec Command="dotnet clean &quot;$(MSBuildProjectFullPath)&quot; --configuration ReleaseA%(InstallerYearSuffix.Identity) --nologo -p:Platform=x64" />
     </Target>
 
     <Import Project="Sdk.targets" Sdk="WixToolset.Sdk" Version="4.0.6" />
-    <!-- Plain Release/Debug orchestrates separate MSI builds; it never packages a mixed bundle. -->
+    <!-- Plain Release orchestrates separate MSI builds; it never packages a mixed bundle. -->
     <PropertyGroup Condition="'$(InstallerYear)' == ''">
         <BuildDependsOn>BuildYearInstallers</BuildDependsOn>
         <CleanDependsOn>CleanYearInstallers</CleanDependsOn>

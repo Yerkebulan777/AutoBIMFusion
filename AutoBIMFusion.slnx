@@ -1,6 +1,5 @@
 <Solution>
     <Configurations>
-        <BuildType Name="Debug"/>
         <BuildType Name="Release"/>
         <BuildType Name="DebugA19"/>
         <BuildType Name="DebugA20"/>
@@ -23,29 +22,28 @@
         <Platform Name="x64"/>
     </Configurations>
     <Project Path="src/AutoBIMFusion.Common/AutoBIMFusion.Common.csproj">
+        <BuildType Solution="Release|*" Project="ReleaseA27"/>
         <Platform Project="x64"/>
-        <Build Solution="Debug|x64" Project="false"/>
         <Build Solution="Release|x64" Project="false"/>
     </Project>
     <Project Path="src/AutoBIMFusion.Merge/AutoBIMFusion.Merge.csproj">
+        <BuildType Solution="Release|*" Project="ReleaseA27"/>
         <Platform Project="x64"/>
-        <Build Solution="Debug|x64" Project="false"/>
         <Build Solution="Release|x64" Project="false"/>
     </Project>
     <Project Path="src/AutoBIMFusion.QuickPdf/AutoBIMFusion.QuickPdf.csproj">
+        <BuildType Solution="Release|*" Project="ReleaseA27"/>
         <Platform Project="x64"/>
-        <Build Solution="Debug|x64" Project="false"/>
         <Build Solution="Release|x64" Project="false"/>
     </Project>
     <Project Path="src/AutoBIMFusion.Plugin/AutoBIMFusion.Plugin.csproj">
+        <BuildType Solution="Release|*" Project="ReleaseA27"/>
         <Platform Project="x64"/>
-        <Build Solution="Debug|x64" Project="false"/>
         <Build Solution="Release|x64" Project="false"/>
     </Project>
     <Project Path="installer/AutoBIMFusion.Installer.wixproj">
         <BuildDependency Project="src/AutoBIMFusion.Plugin/AutoBIMFusion.Plugin.csproj"/>
         <Platform Project="x64"/>
-        <Build Solution="Debug|x64" Project="true"/>
         <Build Solution="Release|x64" Project="true"/>
         <Build Solution="DebugA19|x64" Project="false"/>
         <Build Solution="DebugA20|x64" Project="false"/>

@@ -108,7 +108,7 @@ dotnet build AutoBIMFusion.slnx -c Release
 
 В Visual Studio: **ReleaseA26 | x64** → Собрать решение.
 
-`DebugAxx` MSI не собирает. Обычный `Debug` даёт девять отладочных MSI в `out/installer/Debug/`.
+`DebugAxx` MSI не собирает.
 
 Перед установкой закройте AutoCAD. Пакеты разных лет ставятся и удаляются независимо.
 
